@@ -10,6 +10,7 @@ ci-frontend:
 ci-backend:
     cargo fmt --check
     cargo clippy --locked --all-targets -- -D warnings
+    cargo sqlx prepare --check
 
 # E2E job (Rust, Node, the database, WebKitWebDriver, Xvfb, tauri-driver): build the app,
 # then drive its real window on a virtual display. Files to keep go in e2e-output/.

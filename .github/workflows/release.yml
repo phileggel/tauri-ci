@@ -1,0 +1,269 @@
+name: Release
+
+# A version tag builds the app on each platform the caller names, without the updater's
+# signing key. Then one job, in the caller's `release` environment, signs each update file
+# with the version it is for, writes latest.json and drafts the GitHub release; the owner
+# publishes it. The signing job never runs the build's dependencies: it gets the bundles
+# alone, and the signer from the lockfile with no install script run.
+#
+# The tag is checked first: on main, its `quality / Quality` check green, its version that
+# of every version file. The build compiles with SQLX_OFFLINE: the `.sqlx` folder that
+# Quality's `cargo sqlx prepare --check` verified on the same commit.
+
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: "Comma-separated, among: windows, linux, macos"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      checks: read # the quality / Quality check of the tagged commit
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read the platforms
+        id: platforms
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          entries=()
+          IFS=', ' read -r -a names <<< "$PLATFORMS"
+          for name in "${names[@]}"; do
+            case "$name" in
+              windows) entries+=('{"platform":"windows","runner":"windows-2025"}') ;;
+              linux) entries+=('{"platform":"linux","runner":"ubuntu-24.04"}') ;;
+              macos) entries+=('{"platform":"macos","runner":"macos-15"}') ;;
+              "") ;;
+              *) echo "::error::Unknown platform '$name': windows, linux or macos."; exit 1 ;;
+            esac
+          done
+          if [[ ${#entries[@]} -eq 0 ]]; then
+            echo "::error::The caller names no platform."
+            exit 1
+          fi
+          matrix=$(printf '%s\n' "${entries[@]}" | jq -cs 'unique_by(.platform) | {include: .}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Require a tag on main
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [[ "$REF_TYPE" != tag ]]; then
+            echo "::error::A release runs on a tag push only."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main: a release is cut from main only."
+            exit 1
+          fi
+      - name: Require a green quality / Quality check on the tagged commit
+        # The tag may be pushed as soon as its commit lands: wait for the check to end.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          query="repos/$REPO/commits/$GITHUB_SHA/check-runs?check_name=quality%20%2F%20Quality"
+          for _ in $(seq 1 70); do
+            # A failed call waits like a check not listed yet.
+            state=$(gh api "$query" --jq '[.check_runs[0].status, .check_runs[0].conclusion] | join(" ")' 2>/dev/null || true)
+            case "$state" in
+              "completed success") echo "quality / Quality is green on $GITHUB_SHA."; exit 0 ;;
+              completed*) echo "::error::quality / Quality ended '${state#completed }' on $GITHUB_SHA: no release from it."; exit 1 ;;
+            esac
+            [[ -n "${state// /}" ]] || state="not listed yet"
+            echo "quality / Quality on $GITHUB_SHA: $state; waiting."
+            sleep 30
+          done
+          echo "::error::No quality / Quality check on $GITHUB_SHA ended within 35 minutes."
+          exit 1
+      - name: Require the tag to name the version every file carries
+        id: version
+        run: |
+          set -euo pipefail
+          # v1.2.3, or a prefixed tag such as sample-v1.2.3.
+          version="${GITHUB_REF_NAME##*v}"
+          name=$(sed -n 's/^name = "\([^"]*\)".*/\1/p' src-tauri/Cargo.toml | head -n 1)
+          cargo=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' src-tauri/Cargo.toml | head -n 1)
+          cargo_lock=$(awk -v n="name = \"$name\"" '$0 == n { getline; gsub(/version = |"/, ""); print; exit }' src-tauri/Cargo.lock)
+          npm=$(jq -r .version package.json)
+          lock=$(jq -r .version package-lock.json)
+          lock_root=$(jq -r '.packages[""].version' package-lock.json)
+          # tauri.conf.json may leave the version to Cargo.toml.
+          conf=$(jq -r '.version // empty' src-tauri/tauri.conf.json)
+          for found in "$cargo" "$cargo_lock" "$npm" "$lock" "$lock_root" ${conf:+"$conf"}; do
+            if [[ "$found" != "$version" ]]; then
+              echo "::error::$GITHUB_REF_NAME does not match Cargo.toml ($cargo), Cargo.lock ($cargo_lock), package.json ($npm), package-lock.json ($lock, $lock_root) and tauri.conf.json (${conf:-none})."
+              exit 1
+            fi
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: verify
+    strategy:
+      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.platform == 'linux'
+        uses: $/actions/setup-linux
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-node
+      - name: Build, without the signing key
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          # Runners have no FUSE: the AppImage tooling unpacks itself instead of mounting.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          case "$PLATFORM" in
+            windows) bundles=nsis ;;
+            linux) bundles=appimage,deb ;;
+            macos) bundles=app,dmg ;;
+          esac
+          npx tauri build --bundles "$bundles" --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Collect the update file and the installers
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          dir=src-tauri/target/release/bundle
+          out="$RUNNER_TEMP/bundle"
+          mkdir -p "$out/update" "$out/extra"
+          shopt -s nullglob
+          case "$PLATFORM" in
+            windows) update=("$dir"/nsis/*-setup.exe); extra=() ;;
+            linux) update=("$dir"/appimage/*.AppImage); extra=("$dir"/deb/*.deb) ;;
+            macos)
+              apps=("$dir"/macos/*.app)
+              if [[ ${#apps[@]} -ne 1 ]]; then
+                echo "::error::Expected one .app in $dir/macos, found ${#apps[@]}."
+                exit 1
+              fi
+              app=$(basename "${apps[0]}")
+              tar -czf "$out/update/$app.tar.gz" -C "$dir/macos" "$app"
+              update=("$out/update/$app.tar.gz"); extra=("$dir"/dmg/*.dmg) ;;
+          esac
+          if [[ ${#update[@]} -ne 1 ]]; then
+            echo "::error::Expected one update file for $PLATFORM, found ${#update[@]}."
+            exit 1
+          fi
+          [[ "${update[0]}" == "$out"/update/* ]] || cp "${update[0]}" "$out/update/"
+          if [[ ${#extra[@]} -gt 0 ]]; then
+            cp "${extra[@]}" "$out/extra/"
+          fi
+          ls -R "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: ${{ runner.temp }}/bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Signed draft release
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # the draft release and its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: ${{ runner.temp }}/bundles
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Install the signer from the lockfile, without running any script
+        run: npm ci --ignore-scripts
+      - name: Sign each update file with its version, and write latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set in the release environment."
+            exit 1
+          fi
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          entries='{}'
+          shopt -s nullglob
+          for dir in "$RUNNER_TEMP"/bundles/bundle-*; do
+            platform="${dir##*bundle-}"
+            case "$platform" in
+              windows) key=windows-x86_64 ;;
+              linux) key=linux-x86_64 ;;
+              macos) key=darwin-aarch64 ;;
+            esac
+            # GitHub turns a space in an asset's name into a dot: name the files that way.
+            for file in "$dir"/update/* "$dir"/extra/*; do
+              name=$(basename "$file")
+              cp "$file" "$out/${name// /.}"
+            done
+            updates=("$dir"/update/*)
+            name=$(basename "${updates[0]}")
+            file="$out/${name// /.}"
+            node_modules/.bin/tauri signer sign --app-version "$VERSION" "$file"
+            entries=$(jq --arg key "$key" --arg signature "$(cat "$file.sig")" \
+              --arg url "https://github.com/$REPO/releases/download/$GITHUB_REF_NAME/$(basename "$file")" \
+              '. + {($key): {signature: $signature, url: $url}}' <<< "$entries")
+          done
+          jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson platforms "$entries" \
+            '{version: $version, pub_date: $date, platforms: $platforms}' > "$out/latest.json"
+          cat "$out/latest.json"
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=("$RUNNER_TEMP"/release/*)
+          # A run again after a partial upload replaces the files of the draft it made.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Notes pending." "${files[@]}"
+          fi

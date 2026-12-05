@@ -1,0 +1,24 @@
+name: Sample release
+
+# The release workflow end to end, on the sample app: a `sample-v*` tag on main drafts a
+# release of it, signed with the sample's own updater key (this repository's `release`
+# environment). This repository's own versions (`v*`) release nothing.
+
+on:
+  push:
+    tags: ["sample-v*"]
+
+permissions: {}
+
+concurrency:
+  group: sample-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: $/.github/workflows/release.yml
+    permissions:
+      contents: write # the draft release
+      checks: read # the tag's quality / Quality check
+    with:
+      platforms: windows,linux,macos
