@@ -48,6 +48,8 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
 
 A change ships as a tag `vX.Y.Z`. A project pins the tag's commit and moves one project
 at a time. Dependabot keeps the actions used here up to date, once for every project.
+It does not read the tool versions they pin (`cargo-audit`, `just`, `tauri-driver`…):
+`tool-versions.yml` checks those each week, below.
 
 ## Workflows
 
@@ -183,6 +185,11 @@ On every pull request:
 
 A `sample-v*` tag on `main` runs the release workflow on the sample app, for the three
 platforms, signed with the sample's own updater key, up to a draft release.
+
+Each Monday, `tool-versions.yml` compares every tool version pinned here
+(`tool: name@x.y.z`, `cargo install --version`, zizmor, actionlint) with the newest
+release at least 7 days old. One issue lists the pins behind: the workflow updates it while some are,
+and closes it once none is. It reads crates.io for the crates and GitHub for actionlint.
 
 The sample app is also the reference for the layout a project provides.
 

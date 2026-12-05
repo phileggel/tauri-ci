@@ -1,0 +1,90 @@
+name: Tool versions
+
+# The tool versions the workflows and actions pin (`tool: name@x.y.z`, `cargo install
+# --version`, zizmor, actionlint), which Dependabot does not read. Once a week, one issue
+# lists the pins behind their latest release; it is updated while some are, and closed
+# once none is. `.github/scripts/tool-versions.sh` says what counts as behind.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      behind: ${{ steps.check.outputs.behind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare each pin with its latest release
+        id: check
+        env:
+          # Read-only here: it lifts GitHub's anonymous rate limit on the releases API.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          behind=$(.github/scripts/tool-versions.sh)
+          printf '%s\n' "${behind:-Every pin is current.}"
+          if [[ -n $behind ]]; then
+            {
+              echo "behind<<END_OF_BEHIND"
+              printf '%s\n' "$behind"
+              echo "END_OF_BEHIND"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  issue:
+    name: Issue
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # to open, update or close the issue that lists the pins behind
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BEHIND: ${{ needs.check.outputs.behind }}
+          TITLE: Pinned tool versions are behind their latest release
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title |
+            jq -r --arg title "$TITLE" '.[] | select(.title == $title) | .number' | head -n 1)
+
+          if [[ -z $BEHIND ]]; then
+            if [[ -n $number ]]; then
+              gh issue close "$number" --comment "Every pinned tool version is current."
+            fi
+            exit 0
+          fi
+
+          body=$(cat <<EOF
+          These pins are behind the newest release at least 7 days old. Raise them in one
+          pull request: for actionlint, its \`SHA256\` too; for actionlint and zizmor, the
+          versions \`CLAUDE.md\` names.
+
+          | Tool | Pinned | Latest | Where |
+          |---|---|---|---|
+          $BEHIND
+
+          Written by \`tool-versions.yml\`, each week: it updates this issue while a pin is
+          behind, and closes it once none is.
+          EOF
+          )
+          if [[ -n $number ]]; then
+            gh issue edit "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
