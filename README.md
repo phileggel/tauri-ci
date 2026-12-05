@@ -34,7 +34,7 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   | `ci-frontend` | Frontend job: Node 24, `npm ci` done | types, lint, frontend tests and their coverage, build |
   | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
   | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
-  | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.1.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
+  | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.2.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
 
 - Branch rules that require the shared check. The caller names its job `quality`, so the
   check is `quality / Quality`: the release looks for that name on the tagged commit.
