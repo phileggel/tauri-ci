@@ -24,9 +24,19 @@ jobs:
 The layout of a Tauri app: `package.json` and `package-lock.json` at the root, the Rust
 crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
 
-- `rust-toolchain.toml` (at the root or in `src-tauri`): the Rust version and its components.
-- `justfile`: the `ci-*` recipes the workflows run.
-- Branch rules that require the shared check, named `Quality`.
+- `rust-toolchain.toml` (at the root or in `src-tauri`): the Rust version and its
+  components, `llvm-tools-preview` included for the coverage.
+- `justfile`: the `ci-*` recipes the workflows run, each calling what the project already
+  has. The sample app's `justfile` is the reference.
+
+  | Recipe | Run by | Holds |
+  |---|---|---|
+  | `ci-frontend` | Frontend job: Node 24, `npm ci` done | types, lint, frontend tests and their coverage, build |
+  | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
+  | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
+
+- Branch rules that require the shared check, which a caller sees as `<job> / Quality`
+  (`quality / Quality` with the job named `quality`).
 
 ## Versions
 
@@ -34,6 +44,33 @@ A change ships as a tag `vX.Y.Z`. A project pins the tag's commit and moves one 
 at a time. Dependabot keeps the actions used here up to date, once for every project.
 
 ## Workflows
+
+### `quality.yml`
+
+Two jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`) and `Backend`
+(`setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then
+`just ci-coverage`). Each uploads its coverage to Codecov when the caller passes
+`CODECOV_TOKEN`. `Quality` passes only when both did. The caller keeps its trigger, its
+concurrency and its own jobs:
+
+```yaml
+name: Quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  quality:
+    uses: phileggel/tauri-ci/.github/workflows/quality.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+```
 
 ### `security-audit.yml`
 
@@ -59,13 +96,15 @@ jobs:
 ## Actions
 
 Steps a project's own job can use; none takes an input. Each runs after
-`actions/checkout`.
+`actions/checkout`. The workflows here call them as `$/actions/<name>`: the action of the
+same commit as the workflow, so a tag's workflows always run that tag's actions.
 
 | Action | What it does |
 |---|---|
 | `setup-linux` | The system packages a Tauri 2 app needs to build on Ubuntu 24.04. |
 | `setup-rust` | `rustup toolchain install` in `src-tauri`, which installs what `rust-toolchain.toml` names and fails without one; then the build cache of `src-tauri`. |
 | `setup-node` | Node 24 with the npm cache, then `npm ci`. |
+| `setup-just` | `just` 1.59.0. |
 | `setup-sqlx` | `sqlx-cli` at the version of `sqlx` in `src-tauri/Cargo.lock` (cached), then a database built from `src-tauri/migrations`, named by `DATABASE_URL` for the rest of the job. Nothing without a migrations folder. |
 
 ```yaml

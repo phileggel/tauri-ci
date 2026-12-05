@@ -59,10 +59,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-linux
-      - uses: ./actions/setup-rust
-      - uses: ./actions/setup-node
-      - uses: ./actions/setup-sqlx
+      - uses: $/actions/setup-linux
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-node
+      - uses: $/actions/setup-sqlx
       - name: Build the frontend
         run: npm run build
       - name: Test the backend
@@ -71,6 +71,12 @@ jobs:
 
   # The shared security audit, on the sample app.
   audit:
-    uses: ./.github/workflows/security-audit.yml
+    uses: $/.github/workflows/security-audit.yml
+    permissions:
+      contents: read
+
+  # The shared quality checks, on the sample app's ci-* recipes.
+  quality:
+    uses: $/.github/workflows/quality.yml
     permissions:
       contents: read

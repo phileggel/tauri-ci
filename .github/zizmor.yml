@@ -1,5 +1,0 @@
-rules:
-  # The `$/...` form zizmor asks for is refused by actionlint 1.7.12, the latest
-  # release (2026-03-30). Re-enable once an actionlint release accepts it.
-  self-repository:
-    disable: true
