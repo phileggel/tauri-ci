@@ -99,7 +99,7 @@ jobs:
       - uses: $/actions/setup-just
       - name: Install tauri-driver
         # A no-op when rust-cache restored this version into ~/.cargo/bin.
-        run: cargo install tauri-driver --version 2.1.0 --locked
+        run: cargo install tauri-driver --version 2.2.0 --locked
       - name: just ci-e2e
         run: just ci-e2e
       - name: Keep what the run left in e2e-output/
