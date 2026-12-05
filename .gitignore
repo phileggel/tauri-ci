@@ -4,3 +4,4 @@ src-tauri/target/
 src-tauri/.local/
 src-tauri/gen/
 coverage/
+e2e-output/

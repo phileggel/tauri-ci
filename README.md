@@ -34,6 +34,7 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   | `ci-frontend` | Frontend job: Node 24, `npm ci` done | types, lint, frontend tests and their coverage, build |
   | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
   | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
+  | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.1.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
 
 - Branch rules that require the shared check, which a caller sees as `<job> / Quality`
   (`quality / Quality` with the job named `quality`).
@@ -47,10 +48,12 @@ at a time. Dependabot keeps the actions used here up to date, once for every pro
 
 ### `quality.yml`
 
-Two jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`) and `Backend`
+Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backend`
 (`setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then
-`just ci-coverage`). Each uploads its coverage to Codecov when the caller passes
-`CODECOV_TOKEN`. `Quality` passes only when both did. The caller keeps its trigger, its
+`just ci-coverage`) and `E2E` (the same set up, WebKitWebDriver, Xvfb, `tauri-driver`,
+`just ci-e2e`, then `e2e-output/` kept as an artifact for 14 days, pass or fail). Frontend
+and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
+`Quality` passes only when all three did. The caller keeps its trigger, its
 concurrency and its own jobs:
 
 ```yaml
@@ -133,5 +136,5 @@ The sample app is also the reference for the layout a project provides.
 1. This repository and its own checks.
 2. The security audit.
 3. A sample Tauri app, and the install actions: Rust, Linux packages, Node, sqlx.
-4. Quality, with its `Quality` check, then E2E.
+4. Quality, with its `Quality` check, and E2E.
 5. The release: build without the signing key, then sign in a separate job.
