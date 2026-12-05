@@ -1,7 +1,7 @@
 # tauri-ci
 
 Shared CI for Tauri + React apps: reusable workflows and composite actions that a
-project calls by tag, in place of its own copy.
+project calls by the commit of a version tag, in place of its own copy.
 
 ```yaml
 jobs:
@@ -43,6 +43,9 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
 - To release: a `release` environment whose deployment rule admits the version tags only,
   holding `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and a
   ruleset protecting those tags.
+- Every call to this repository written `@<full SHA> # vX.Y.Z`, all at the same version,
+  and a Dependabot `github-actions` entry on `/` in `.github/dependabot.yml`. That entry
+  is how a project learns of a new version (below).
 
 ## Versions
 
@@ -50,6 +53,16 @@ A change ships as a tag `vX.Y.Z`. A project pins the tag's commit and moves one 
 at a time. Dependabot keeps the actions used here up to date, once for every project.
 It does not read the tool versions they pin (`cargo-audit`, `just`, `tauri-driver`…):
 `tool-versions.yml` checks those each week, below.
+
+A project learns of a new version from its own Dependabot. Its `github-actions` entry
+reads each `uses: phileggel/tauri-ci/...@<sha> # vX.Y.Z` line like any action's: when a
+newer `vX.Y.Z` tag exists, it opens a pull request that moves the SHA and the comment
+together, and the project's CI on that pull request runs the new version. The SHA to
+write by hand is the tag's commit:
+
+```sh
+git ls-remote --tags https://github.com/phileggel/tauri-ci 'vX.Y.Z^{}'
+```
 
 ## Workflows
 
