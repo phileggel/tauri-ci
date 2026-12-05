@@ -36,8 +36,13 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
   | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.1.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
 
-- Branch rules that require the shared check, which a caller sees as `<job> / Quality`
-  (`quality / Quality` with the job named `quality`).
+- Branch rules that require the shared check. The caller names its job `quality`, so the
+  check is `quality / Quality`: the release looks for that name on the tagged commit.
+- With migrations: the `.sqlx` folder committed, which `ci-backend`'s
+  `cargo sqlx prepare --check` keeps true. The release compiles from it (`SQLX_OFFLINE`).
+- To release: a `release` environment whose deployment rule admits the version tags only,
+  holding `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and a
+  ruleset protecting those tags.
 
 ## Versions
 
@@ -73,6 +78,49 @@ jobs:
       contents: read
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+```
+
+### `release.yml`
+
+On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
+
+1. `Verify the tag`: on `main`; `quality / Quality` green on its commit (waits up to 35
+   minutes for it); its version that of `Cargo.toml`, `Cargo.lock`, `package.json`,
+   `package-lock.json` and `tauri.conf.json` (when that file names one).
+2. `Build (<platform>)`, for each platform the caller names: the bundles, built without
+   the signing key and with `SQLX_OFFLINE`.
+
+   | Platform | Runner | Update file | Also attached |
+   |---|---|---|---|
+   | `windows` | `windows-2025` | NSIS `*-setup.exe` | |
+   | `linux` | `ubuntu-24.04` | `*.AppImage` | `*.deb` |
+   | `macos` | `macos-15` (Apple silicon) | `*.app.tar.gz` | `*.dmg` |
+
+3. `Signed draft release`, in the caller's `release` environment: signs each update file
+   with the version it is for (`tauri signer sign`, from the lockfile, no install script
+   run), writes `latest.json` for the updater, and drafts the release with every file.
+   The owner writes the notes and publishes it.
+
+Installers are not code-signed for Windows or macOS: the updater's signature is Tauri's
+own. The platforms are the project's choice, its only input:
+
+```yaml
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    uses: phileggel/tauri-ci/.github/workflows/release.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: write
+      checks: read
+    with:
+      platforms: windows,linux
 ```
 
 ### `security-audit.yml`
@@ -127,7 +175,11 @@ On every pull request:
 - `sample`: the root of this repository is a minimal Tauri app (one window, one command,
   one table checked by sqlx at compile time), set up by the actions above, then built
   and tested;
-- `audit`: the security audit, run on the sample app.
+- `audit`: the security audit, run on the sample app;
+- `quality`: the quality workflow, run on the sample app.
+
+A `sample-v*` tag on `main` runs the release workflow on the sample app, for the three
+platforms, signed with the sample's own updater key, up to a draft release.
 
 The sample app is also the reference for the layout a project provides.
 
