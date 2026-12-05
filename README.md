@@ -121,6 +121,7 @@ jobs:
       checks: read
     with:
       platforms: windows,linux
+    secrets: inherit
 ```
 
 ### `security-audit.yml`
