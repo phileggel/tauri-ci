@@ -17,6 +17,13 @@ on:
         description: "Comma-separated, among: windows, linux, macos"
         type: string
         required: true
+    # Declared so the caller names them; the signing job, in the `release` environment,
+    # reads that environment's values, which take the place of what the caller passes.
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions: {}
 

@@ -22,5 +22,6 @@ jobs:
       checks: read # the tag's quality / Quality check
     with:
       platforms: windows,linux,macos
-    # The release environment's signing secrets reach the reusable workflow only this way.
-    secrets: inherit
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
