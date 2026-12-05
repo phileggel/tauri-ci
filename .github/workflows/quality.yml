@@ -1,0 +1,131 @@
+name: Quality
+
+# The checks every pull request of a Tauri app passes, through the project's own just
+# recipes: ci-frontend, ci-backend, ci-coverage, ci-e2e. One check, Quality, sums them up for
+# the branch rules. The caller owns the trigger and the concurrency; checks only one
+# project runs stay jobs of its own next to this one.
+
+on:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        description: "Codecov upload token; without it, nothing is uploaded"
+        required: false
+
+permissions: {}
+
+jobs:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/setup-node
+      - uses: $/actions/setup-just
+      - name: just ci-frontend
+        run: just ci-frontend
+      - name: Is there a Codecov token
+        id: codecov
+        env:
+          TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: echo "upload=${TOKEN:+true}" >> "$GITHUB_OUTPUT"
+      - name: Upload the coverage
+        if: steps.codecov.outputs.upload == 'true'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: frontend
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/setup-linux
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-sqlx
+      - uses: $/actions/setup-just
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.2
+      - name: just ci-backend
+        run: just ci-backend
+      - name: just ci-coverage
+        run: just ci-coverage
+      - name: Is there a Codecov token
+        id: codecov
+        env:
+          TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: echo "upload=${TOKEN:+true}" >> "$GITHUB_OUTPUT"
+      - name: Upload the coverage
+        if: steps.codecov.outputs.upload == 'true'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: backend
+
+  e2e:
+    name: E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/setup-linux
+      - name: Install the E2E packages
+        # webkit2gtk-driver provides WebKitWebDriver on Ubuntu 24.04 (26.04 renames it
+        # webkitgtk-webdriver), which tauri-driver drives.
+        run: sudo apt-get install -y --no-install-recommends webkit2gtk-driver xvfb dbus
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-node
+      - uses: $/actions/setup-sqlx
+      - uses: $/actions/setup-just
+      - name: Install tauri-driver
+        # A no-op when rust-cache restored this version into ~/.cargo/bin.
+        run: cargo install tauri-driver --version 2.1.0 --locked
+      - name: just ci-e2e
+        run: just ci-e2e
+      - name: Keep what the run left in e2e-output/
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-output
+          path: e2e-output/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  quality:
+    name: Quality
+    needs: [frontend, backend, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          FRONTEND: ${{ needs.frontend.result }}
+          BACKEND: ${{ needs.backend.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E"
+          test "$FRONTEND" = success
+          test "$BACKEND" = success
+          test "$E2E" = success

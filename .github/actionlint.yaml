@@ -1,0 +1,8 @@
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      # GitHub's self-repository form `uses: $/...` (2026-07-30): the action or
+      # workflow of this repository at the running commit. actionlint 1.7.12, the
+      # latest release, does not know it yet; drop these once a release does.
+      - 'specifying action "\$/[^"]+" in invalid format because ref is missing'
+      - 'reusable workflow call "\$/[^"]+" at "uses" is not following the format'
