@@ -1,0 +1,59 @@
+name: Security audit
+
+# The known vulnerabilities of the dependencies a Tauri app ships: npm from the root
+# `package-lock.json`, Cargo from `src-tauri/Cargo.lock`. The caller owns the trigger
+# (a weekly schedule) and what to do on failure; the outputs say which audit failed.
+# Accepted Cargo advisories go in `src-tauri/.cargo/audit.toml`, which a local
+# `cargo audit` run in `src-tauri` reads too.
+
+on:
+  workflow_call:
+    outputs:
+      npm:
+        description: "Outcome of npm audit: success or failure"
+        value: ${{ jobs.audit.outputs.npm }}
+      cargo:
+        description: "Outcome of cargo audit: success or failure"
+        value: ${{ jobs.audit.outputs.cargo }}
+
+permissions: {}
+
+jobs:
+  audit:
+    name: Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      npm: ${{ steps.npm.outcome }}
+      cargo: ${{ steps.cargo.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-audit@0.23.0
+      - name: npm audit
+        id: npm
+        continue-on-error: true
+        # Moderate and above, in what ships to the user: devDependencies stay out of the bundle.
+        run: npm audit --audit-level=moderate --omit=dev
+      - name: cargo audit
+        id: cargo
+        continue-on-error: true
+        working-directory: src-tauri
+        # The binary itself: reading Cargo.lock needs no Rust toolchain.
+        run: cargo-audit audit
+      - name: Result
+        env:
+          NPM: ${{ steps.npm.outcome }}
+          CARGO: ${{ steps.cargo.outcome }}
+        run: |
+          echo "npm audit: $NPM, cargo audit: $CARGO"
+          test "$NPM" = success
+          test "$CARGO" = success

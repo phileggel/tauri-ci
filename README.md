@@ -30,6 +30,29 @@ jobs:
 A change ships as a tag `vX.Y.Z`. A project pins the tag's commit and moves one project
 at a time. Dependabot keeps the actions used here up to date, once for every project.
 
+## Workflows
+
+### `security-audit.yml`
+
+`npm audit --audit-level=moderate --omit=dev` on the root `package-lock.json`, and
+`cargo audit` (0.23.0) in `src-tauri`, which reads `src-tauri/.cargo/audit.toml` if there
+is one. The job fails if either fails; the outputs `npm` and `cargo` say which. The
+project keeps the trigger, and anything it does on failure as its own job:
+
+```yaml
+name: Security audit
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  audit:
+    uses: phileggel/tauri-ci/.github/workflows/security-audit.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+```
+
 ## This repository's own checks
 
 `actionlint` (workflow syntax) and `zizmor` (workflow security) run on every pull
