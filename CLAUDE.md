@@ -45,7 +45,15 @@ what a project provides (the contract).
 - A version is a tag `vX.Y.Z` on `main`, cut on the owner's word. Projects pin its commit
   with `# vX.Y.Z` and move one at a time.
 
-## What the agent never does
+## What the agent does, and what it never does
 
-Merge a pull request, push `main` or a tag, or change the repository's settings (rulesets,
-environments, secrets). For those it writes a script the owner reads and runs.
+The owner's decision of 2026-12-05:
+
+- It merges a pull request (squash, branch deleted) once the five required checks are
+  green, without asking.
+- It pushes a `sample-v*` tag on `main` to test the release: a test, not a version.
+- It pushes a version tag `vX.Y.Z` (annotated, on `main`) only after the owner's "ok" in
+  the conversation.
+- It never pushes `main`, never force-pushes, never publishes a release (it leaves drafts),
+  and never changes the repository's settings (rulesets, environments, secrets, keys). For
+  a setting it writes a script the owner reads and runs.
