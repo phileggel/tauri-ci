@@ -118,6 +118,8 @@ jobs:
     name: Build (${{ matrix.platform }})
     needs: verify
     strategy:
+      # Every platform runs to its end: one failing says nothing about the others.
+      fail-fast: false
       matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
