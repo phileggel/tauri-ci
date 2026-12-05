@@ -1,11 +1,34 @@
 version: 2
 updates:
+  # The actions every project runs through this repository.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /actions/*
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
       actions:
+        patterns: ["*"]
+  # The sample app's dependencies: kept current so the audit and the builds test what
+  # the projects use.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
         patterns: ["*"]

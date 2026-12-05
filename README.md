@@ -21,7 +21,10 @@ jobs:
 
 ## What a project provides
 
-- `rust-toolchain.toml`: the Rust version and its components.
+The layout of a Tauri app: `package.json` and `package-lock.json` at the root, the Rust
+crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
+
+- `rust-toolchain.toml` (at the root or in `src-tauri`): the Rust version and its components.
 - `justfile`: the `ci-*` recipes the workflows run.
 - Branch rules that require the shared check, named `Quality`.
 
@@ -53,10 +56,38 @@ jobs:
       contents: read
 ```
 
+## Actions
+
+Steps a project's own job can use; none takes an input. Each runs after
+`actions/checkout`.
+
+| Action | What it does |
+|---|---|
+| `setup-linux` | The system packages a Tauri 2 app needs to build on Ubuntu 24.04. |
+| `setup-rust` | `rustup toolchain install` in `src-tauri`, which installs what `rust-toolchain.toml` names and fails without one; then the build cache of `src-tauri`. |
+| `setup-node` | Node 24 with the npm cache, then `npm ci`. |
+| `setup-sqlx` | `sqlx-cli` at the version of `sqlx` in `src-tauri/Cargo.lock` (cached), then a database built from `src-tauri/migrations`, named by `DATABASE_URL` for the rest of the job. Nothing without a migrations folder. |
+
+```yaml
+    steps:
+      - uses: actions/checkout@<sha> # vX
+        with:
+          persist-credentials: false
+      - uses: phileggel/tauri-ci/actions/setup-linux@<sha> # vX.Y.Z
+      - uses: phileggel/tauri-ci/actions/setup-rust@<sha> # vX.Y.Z
+```
+
 ## This repository's own checks
 
-`actionlint` (workflow syntax) and `zizmor` (workflow security) run on every pull
-request.
+On every pull request:
+
+- `actionlint` (workflow syntax) and `zizmor` (workflow security);
+- `sample`: the root of this repository is a minimal Tauri app (one window, one command,
+  one table checked by sqlx at compile time), set up by the actions above, then built
+  and tested;
+- `audit`: the security audit, run on the sample app.
+
+The sample app is also the reference for the layout a project provides.
 
 ## Plan
 
