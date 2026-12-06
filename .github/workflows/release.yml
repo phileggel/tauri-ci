@@ -159,7 +159,9 @@ jobs:
             macos) bundles=app,dmg ;;
           esac
           npx tauri build --bundles "$bundles" --config '{"bundle":{"createUpdaterArtifacts":false}}'
-      - name: Collect the update file and the installers
+      - name: Collect the update files and the installers
+        # update/<format>/: each format an installed app updates itself from, signed by the
+        # release job (nsis, appimage, deb, app). extra/: installers the updater never reads.
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -168,9 +170,21 @@ jobs:
           out="$RUNNER_TEMP/bundle"
           mkdir -p "$out/update" "$out/extra"
           shopt -s nullglob
+          # take <format> <files...>: exactly one bundle of that format.
+          take() {
+            local format=$1; shift
+            if [[ $# -ne 1 ]]; then
+              echo "::error::Expected one $format bundle for $PLATFORM, found $#."
+              exit 1
+            fi
+            mkdir -p "$out/update/$format"
+            cp "$1" "$out/update/$format/"
+          }
           case "$PLATFORM" in
-            windows) update=("$dir"/nsis/*-setup.exe); extra=() ;;
-            linux) update=("$dir"/appimage/*.AppImage); extra=("$dir"/deb/*.deb) ;;
+            windows) take nsis "$dir"/nsis/*-setup.exe ;;
+            linux)
+              take appimage "$dir"/appimage/*.AppImage
+              take deb "$dir"/deb/*.deb ;;
             macos)
               apps=("$dir"/macos/*.app)
               if [[ ${#apps[@]} -ne 1 ]]; then
@@ -178,17 +192,13 @@ jobs:
                 exit 1
               fi
               app=$(basename "${apps[0]}")
-              tar -czf "$out/update/$app.tar.gz" -C "$dir/macos" "$app"
-              update=("$out/update/$app.tar.gz"); extra=("$dir"/dmg/*.dmg) ;;
+              tar -czf "$RUNNER_TEMP/$app.tar.gz" -C "$dir/macos" "$app"
+              take app "$RUNNER_TEMP/$app.tar.gz"
+              dmgs=("$dir"/dmg/*.dmg)
+              if [[ ${#dmgs[@]} -gt 0 ]]; then
+                cp "${dmgs[@]}" "$out/extra/"
+              fi ;;
           esac
-          if [[ ${#update[@]} -ne 1 ]]; then
-            echo "::error::Expected one update file for $PLATFORM, found ${#update[@]}."
-            exit 1
-          fi
-          [[ "${update[0]}" == "$out"/update/* ]] || cp "${update[0]}" "$out/update/"
-          if [[ ${#extra[@]} -gt 0 ]]; then
-            cp "${extra[@]}" "$out/extra/"
-          fi
           ls -R "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -223,6 +233,8 @@ jobs:
       - name: Install the signer from the lockfile, without running any script
         run: npm ci --ignore-scripts
       - name: Sign each update file with its version, and write latest.json
+        # One entry per format, <target>-<format> (the key the updater reads first, by the
+        # format the app was installed from), and <target> for the platform's main format.
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -238,30 +250,55 @@ jobs:
           mkdir -p "$out"
           entries='{}'
           shopt -s nullglob
+          expected=()
           for dir in "$RUNNER_TEMP"/bundles/bundle-*; do
             platform="${dir##*bundle-}"
             case "$platform" in
-              windows) key=windows-x86_64 ;;
-              linux) key=linux-x86_64 ;;
-              macos) key=darwin-aarch64 ;;
+              windows) target=windows-x86_64; main=nsis; formats=(nsis) ;;
+              linux) target=linux-x86_64; main=appimage; formats=(appimage deb) ;;
+              macos) target=darwin-aarch64; main=app; formats=(app) ;;
             esac
+            expected+=("$target")
             # GitHub turns a space in an asset's name into a dot: name the files that way.
-            for file in "$dir"/update/* "$dir"/extra/*; do
+            for file in "$dir"/extra/*; do
               name=$(basename "$file")
               cp "$file" "$out/${name// /.}"
             done
-            updates=("$dir"/update/*)
-            name=$(basename "${updates[0]}")
-            file="$out/${name// /.}"
-            node_modules/.bin/tauri signer sign --app-version "$VERSION" "$file"
-            entries=$(jq --arg key "$key" --arg signature "$(cat "$file.sig")" \
-              --arg url "https://github.com/$REPO/releases/download/$GITHUB_REF_NAME/$(basename "$file")" \
-              '. + {($key): {signature: $signature, url: $url}}' <<< "$entries")
+            for format in "${formats[@]}"; do
+              expected+=("$target-$format")
+              files=("$dir/update/$format"/*)
+              if [[ ${#files[@]} -ne 1 ]]; then
+                echo "::error::Expected one $format update file for $platform, found ${#files[@]}."
+                exit 1
+              fi
+              name=$(basename "${files[0]}")
+              file="$out/${name// /.}"
+              cp "${files[0]}" "$file"
+              node_modules/.bin/tauri signer sign --app-version "$VERSION" "$file"
+              keys=("$target-$format")
+              [[ $format != "$main" ]] || keys+=("$target")
+              for key in "${keys[@]}"; do
+                entries=$(jq --arg key "$key" --arg signature "$(cat "$file.sig")" \
+                  --arg url "https://github.com/$REPO/releases/download/$GITHUB_REF_NAME/$(basename "$file")" \
+                  '. + {($key): {signature: $signature, url: $url}}' <<< "$entries")
+              done
+            done
           done
           jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson platforms "$entries" \
             '{version: $version, pub_date: $date, platforms: $platforms}' > "$out/latest.json"
           cat "$out/latest.json"
+          # The manifest names every format of every platform built, each with a signature and
+          # a file of this release.
+          for key in "${expected[@]}"; do
+            signature=$(jq -r --arg key "$key" '.platforms[$key].signature // empty' "$out/latest.json")
+            url=$(jq -r --arg key "$key" '.platforms[$key].url // empty' "$out/latest.json")
+            if [[ -z $signature || -z $url || ! -f "$out/${url##*/}" || ! -f "$out/${url##*/}.sig" ]]; then
+              echo "::error::latest.json lacks a signed $key entry whose file is in the release."
+              exit 1
+            fi
+          done
+          echo "latest.json: ${expected[*]}"
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
