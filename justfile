@@ -20,10 +20,12 @@ ci-e2e:
     env -u WAYLAND_DISPLAY GDK_BACKEND=x11 dbus-run-session -- xvfb-run --auto-servernum npm run test:e2e
 
 # E2E job on Windows (Rust, Node, SQLX_OFFLINE, Edge WebDriver on PATH, tauri-driver): the
-# same, in the runner's own session.
+# same, in the runner's own session. tauri.e2e.conf.json opens WebView2's debugging port,
+# which Edge WebDriver needs: Tauri's own browser arguments replace the ones it would pass.
+# Never in the release build.
 [windows]
 ci-e2e:
-    npx tauri build --debug --no-bundle
+    npx tauri build --debug --no-bundle --config src-tauri/tauri.e2e.conf.json
     npm run test:e2e
 
 # Backend job, after ci-backend (cargo-llvm-cov installed): the tests under coverage.
