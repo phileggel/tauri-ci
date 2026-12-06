@@ -160,14 +160,16 @@ jobs:
           esac
           npx tauri build --bundles "$bundles" --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Collect the update files and the installers
-        # update/<format>/: each format an installed app updates itself from, signed by the
-        # release job (nsis, appimage, deb, app). extra/: installers the updater never reads.
+        # <platform>/update/<format>/: each format an installed app updates itself from,
+        # signed by the release job (nsis, appimage, deb, app). <platform>/extra/: installers
+        # the updater never reads. The platform's folder is the artifact's root, so the
+        # release job finds it whether it downloads one artifact or several.
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           dir=src-tauri/target/release/bundle
-          out="$RUNNER_TEMP/bundle"
+          out="$RUNNER_TEMP/bundle/$PLATFORM"
           mkdir -p "$out/update" "$out/extra"
           shopt -s nullglob
           # take <format> <files...>: exactly one bundle of that format.
@@ -199,7 +201,7 @@ jobs:
                 cp "${dmgs[@]}" "$out/extra/"
               fi ;;
           esac
-          ls -R "$out"
+          ls -R "$RUNNER_TEMP/bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-${{ matrix.platform }}
@@ -225,9 +227,12 @@ jobs:
             src-tauri/tauri.conf.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # One artifact matched extracts into path itself, several into path/<name>/ each:
+        # merged, every artifact's <platform>/ folder lands in path the same way.
         with:
           pattern: bundle-*
           path: ${{ runner.temp }}/bundles
+          merge-multiple: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -241,6 +246,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VERSION: ${{ needs.verify.outputs.version }}
           REPO: ${{ github.repository }}
+          MATRIX: ${{ needs.verify.outputs.matrix }}
         run: |
           set -euo pipefail
           if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
@@ -252,8 +258,15 @@ jobs:
           entries='{}'
           shopt -s nullglob
           expected=()
-          for dir in "$RUNNER_TEMP"/bundles/bundle-*; do
-            platform="${dir##*bundle-}"
+          # Each platform the caller named, its folder required: a missing one fails the job.
+          mapfile -t platforms < <(jq -r '.include[].platform' <<< "$MATRIX")
+          for platform in "${platforms[@]}"; do
+            dir="$RUNNER_TEMP/bundles/$platform"
+            if [[ ! -d "$dir/update" ]]; then
+              echo "::error::No bundle for $platform in the build's artifacts."
+              ls -R "$RUNNER_TEMP/bundles" || true
+              exit 1
+            fi
             case "$platform" in
               windows) target=windows-x86_64; main=nsis; formats=(nsis) ;;
               linux) target=linux-x86_64; main=appimage; formats=(appimage deb) ;;
@@ -285,6 +298,10 @@ jobs:
               done
             done
           done
+          if [[ ${#expected[@]} -eq 0 || "$entries" == '{}' ]]; then
+            echo "::error::No update file signed: latest.json would name no platform."
+            exit 1
+          fi
           jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson platforms "$entries" \
             '{version: $version, pub_date: $date, platforms: $platforms}' > "$out/latest.json"
