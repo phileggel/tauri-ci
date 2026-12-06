@@ -23,3 +23,9 @@ ci-e2e:
 ci-coverage:
     mkdir -p ../coverage/backend
     cargo llvm-cov --locked --lcov --output-path ../coverage/backend/lcov.info
+
+# Build (windows) job, after the app is built: what only Windows can run. Here, the Rust
+# tests; a project puts its Windows-only tests here.
+[working-directory: 'src-tauri']
+ci-windows:
+    cargo test --locked

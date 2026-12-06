@@ -2,14 +2,22 @@ name: Quality
 
 # The checks every pull request of a Tauri app passes, through the project's own just
 # recipes: ci-frontend, ci-backend, ci-coverage, ci-e2e; and, on a pull request that changes
-# a lockfile, the security audit. A pull request that changes only documents skips the
-# recipes. One check, Quality, sums them up for the branch rules. The caller owns the
+# a lockfile, the security audit; and, on each platform the caller names, the app built as
+# the release builds it. A pull request that changes only documents skips the recipes and
+# the builds. One check, Quality, sums them up for the branch rules. The caller owns the
 # trigger and the concurrency; checks only one project runs stay jobs of its own next to
 # this one.
 
 on:
   workflow_call:
     inputs:
+      platforms:
+        description: >-
+          The platforms each pull request builds the app on, as the release's input:
+          comma-separated, among windows, linux, macos. Empty: no build
+        type: string
+        required: false
+        default: ""
       doc-paths:
         description: >-
           Paths that count as documents besides *.md and docs/, as git glob pathspecs
@@ -36,7 +44,30 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code || 'true' }}
       lockfiles: ${{ steps.diff.outputs.lockfiles || 'false' }}
+      builds: ${{ steps.platforms.outputs.matrix }}
     steps:
+      - name: Read the platforms
+        id: platforms
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        # The same names and runners as release.yml's.
+        run: |
+          set -euo pipefail
+          entries=()
+          IFS=', ' read -r -a names <<< "$PLATFORMS"
+          for name in "${names[@]}"; do
+            case "$name" in
+              windows) entries+=('{"platform":"windows","runner":"windows-2025"}') ;;
+              linux) entries+=('{"platform":"linux","runner":"ubuntu-24.04"}') ;;
+              macos) entries+=('{"platform":"macos","runner":"macos-15"}') ;;
+              "") ;;
+              *) echo "::error::Unknown platform '$name': windows, linux or macos."; exit 1 ;;
+            esac
+          done
+          if [[ ${#entries[@]} -gt 0 ]]; then
+            matrix=$(printf '%s\n' "${entries[@]}" | jq -cs 'unique_by(.platform) | {include: .}')
+            echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
@@ -162,6 +193,48 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The app built on each platform the caller names, as the release builds it but without
+  # the bundles: a pull request fails where the version tag would. Then the platform's own
+  # recipe, ci-<platform>, when the project has one (tests only that platform can run).
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.builds != ''
+    strategy:
+      # Every platform runs to its end: one failing says nothing about the others.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.builds || '{"include":[{"platform":"none"}]}') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.platform == 'linux'
+        uses: $/actions/setup-linux
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-node
+      - uses: $/actions/setup-just
+      - name: Build, as the release does, without the bundles
+        run: npx tauri build --no-bundle
+      - name: The platform's own recipe, if any
+        env:
+          RECIPE: ci-${{ matrix.platform }}
+        run: |
+          if just --summary | tr ' ' '\n' | grep -qxF "$RECIPE"; then
+            just "$RECIPE"
+          else
+            echo "No $RECIPE recipe: nothing more to run."
+          fi
+
   # The weekly audit's own workflow, so the commands and values are the same.
   audit:
     needs: changes
@@ -172,7 +245,7 @@ jobs:
 
   quality:
     name: Quality
-    needs: [changes, frontend, backend, e2e, audit]
+    needs: [changes, frontend, backend, e2e, build, audit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -186,16 +259,21 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           BACKEND: ${{ needs.backend.result }}
           E2E: ${{ needs.e2e.result }}
+          BUILDS: ${{ needs.changes.outputs.builds }}
+          BUILD: ${{ needs.build.result }}
           AUDIT: ${{ needs.audit.result }}
         run: |
           echo "changes: $CHANGES (code: $CODE, lockfiles: $LOCKFILES)"
-          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E, audit: $AUDIT"
+          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E, build: $BUILD, audit: $AUDIT"
           test "$CHANGES" = success
           # A job may be skipped only when what it checks did not change.
           if [[ $CODE == true ]]; then
             test "$FRONTEND" = success
             test "$BACKEND" = success
             test "$E2E" = success
+            if [[ -n $BUILDS ]]; then
+              test "$BUILD" = success
+            fi
           fi
           if [[ $LOCKFILES == true ]]; then
             test "$AUDIT" = success
