@@ -238,6 +238,13 @@ jobs:
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: just ci-e2e
         run: just ci-e2e
+      - name: Name the runner image next to the screens
+        # screens.yml compares screens with main's: a new image can move every one of them.
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -d e2e-output ]]; then
+            echo "$ImageOS $ImageVersion" > e2e-output/runner-image.txt
+          fi
       - name: Keep what the run left in e2e-output/
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
