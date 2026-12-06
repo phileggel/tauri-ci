@@ -13,7 +13,7 @@
     "windows": [
       {
         "title": "tauri-ci sample",
-        "width": 640,
+        "width": 700,
         "height": 480
       }
     ],
