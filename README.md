@@ -34,6 +34,7 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   | `ci-frontend` | Frontend job: Node 24, `npm ci` done | types, lint, frontend tests and their coverage, build |
   | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
   | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
+  | `ci-<platform>` (optional: `ci-windows`, `ci-linux`, `ci-macos`) | Build job of that platform, after the app is built: Rust, Node, `SQLX_OFFLINE` | what only that platform can run, such as tests of Windows-only code |
   | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.2.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
 
 - Branch rules that require the shared check. The caller names its job `quality`, so the
@@ -81,8 +82,15 @@ A pull request that changes only documents (`*.md` at any depth, `docs/`) skips
 `Frontend`, `Backend` and `E2E`: `Quality` passes in about a minute. The `doc-paths` input
 adds paths that count as documents, as git glob pathspecs separated by spaces. A push and
 a tag always run everything. `Changes` reads the diff first; `Quality` passes only when
-every job that had to run did. The caller keeps its trigger, its concurrency and its own
-jobs:
+every job that had to run did.
+
+With the `platforms` input (the release's format: `windows, linux`), each pull request
+also builds the app on each of those platforms, one `Build (<platform>)` job each, on the
+release's runners: `tauri build --no-bundle` with `SQLX_OFFLINE`, so a pull request fails
+where the version tag would. Then the job runs `ci-<platform>` if the project has that
+recipe. Without the input, nothing is built beyond Linux.
+
+The caller keeps its trigger, its concurrency and its own jobs:
 
 ```yaml
 name: Quality
@@ -99,6 +107,8 @@ jobs:
     uses: phileggel/tauri-ci/.github/workflows/quality.yml@<sha> # vX.Y.Z
     permissions:
       contents: read
+    with:
+      platforms: windows # the release's platforms
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 ```
