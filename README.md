@@ -127,16 +127,20 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
 2. `Build (<platform>)`, for each platform the caller names: the bundles, built without
    the signing key and with `SQLX_OFFLINE`.
 
-   | Platform | Runner | Update file | Also attached |
+   | Platform | Runner | Update files (`latest.json` keys) | Also attached |
    |---|---|---|---|
-   | `windows` | `windows-2025` | NSIS `*-setup.exe` | |
-   | `linux` | `ubuntu-24.04` | `*.AppImage` | `*.deb` |
-   | `macos` | `macos-15` (Apple silicon) | `*.app.tar.gz` | `*.dmg` |
+   | `windows` | `windows-2025` | NSIS `*-setup.exe` (`windows-x86_64-nsis`, `windows-x86_64`) | |
+   | `linux` | `ubuntu-24.04` | `*.AppImage` (`linux-x86_64-appimage`, `linux-x86_64`), `*.deb` (`linux-x86_64-deb`) | |
+   | `macos` | `macos-15` (Apple silicon) | `*.app.tar.gz` (`darwin-aarch64-app`, `darwin-aarch64`) | `*.dmg` |
 
 3. `Signed draft release`, in the caller's `release` environment: signs each update file
    with the version it is for (`tauri signer sign`, from the lockfile, no install script
    run), writes `latest.json` for the updater, and drafts the release with every file.
-   The owner writes the notes and publishes it.
+   `latest.json` has one entry per format, `<target>-<format>`, which the updater reads
+   first by the format the app was installed from, and `<target>` for the platform's
+   main format. The job fails if an entry, its signature or its file is missing. The
+   draft is titled `<productName> v<version>`, the app's name from `tauri.conf.json`
+   (the repository's name without one). The owner writes the notes and publishes it.
 
 Installers are not code-signed for Windows or macOS: the updater's signature is Tauri's
 own. The platforms are the project's choice, its only input:
