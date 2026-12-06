@@ -2,6 +2,7 @@
 //! query sqlx checks at compile time against a database built from the migrations.
 
 use sqlx::SqlitePool;
+use sqlx::sqlite::SqliteConnectOptions;
 use tauri::Manager;
 
 pub async fn count_notes(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
@@ -20,9 +21,12 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let url = format!("sqlite:{}?mode=rwc", dir.join("sample.sqlite").display());
+            // A path, not a URL built from it: a Windows path does not read as one.
+            let options = SqliteConnectOptions::new()
+                .filename(dir.join("sample.sqlite"))
+                .create_if_missing(true);
             let pool = tauri::async_runtime::block_on(async {
-                let pool = SqlitePool::connect(&url).await?;
+                let pool = SqlitePool::connect_with(options).await?;
                 sqlx::migrate!().run(&pool).await?;
                 Ok::<_, Box<dyn std::error::Error>>(pool)
             })?;
