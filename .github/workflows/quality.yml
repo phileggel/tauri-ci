@@ -56,8 +56,9 @@ jobs:
           lockfiles=$(git diff --name-only HEAD^1 HEAD -- package-lock.json src-tauri/Cargo.lock)
           echo "Changed beyond documents: ${code:-nothing}"
           echo "Lockfiles changed: ${lockfiles:-none}"
-          echo "code=${code:+true}" >> "$GITHUB_OUTPUT"
-          echo "lockfiles=${lockfiles:+true}" >> "$GITHUB_OUTPUT"
+          # Always true or false: an empty output would fall back to a push's value.
+          echo "code=$(if [[ -n $code ]]; then echo true; else echo false; fi)" >> "$GITHUB_OUTPUT"
+          echo "lockfiles=$(if [[ -n $lockfiles ]]; then echo true; else echo false; fi)" >> "$GITHUB_OUTPUT"
 
   frontend:
     name: Frontend
