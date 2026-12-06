@@ -35,7 +35,7 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
   | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
   | `ci-<platform>` (optional: `ci-windows`, `ci-linux`, `ci-macos`) | Build job of that platform, after the app is built: Rust, Node, `SQLX_OFFLINE` | what only that platform can run, such as tests of Windows-only code |
-  | `ci-e2e` | E2E job: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.2.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios under a virtual display; files to keep written to `e2e-output/` |
+  | `ci-e2e` | E2E job of each platform. Linux: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.2.0. Windows: Rust, Node, `SQLX_OFFLINE`, the Microsoft Edge WebDriver of the WebView2 runtime on `PATH`, `tauri-driver` 2.2.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios (under a virtual display on Linux); files to keep written to `e2e-output/`. A project on both platforms writes one recipe per OS (`[linux]`, `[windows]`) |
 
 - Branch rules that require the shared check. The caller names its job `quality`, so the
   check is `quality / Quality`: the release looks for that name on the tagged commit.
@@ -71,8 +71,10 @@ git ls-remote --tags https://github.com/phileggel/tauri-ci 'vX.Y.Z^{}'
 
 Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backend`
 (`setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then
-`just ci-coverage`) and `E2E` (the same set up, WebKitWebDriver, Xvfb, `tauri-driver`,
-`just ci-e2e`, then `e2e-output/` kept as an artifact for 14 days, pass or fail). Frontend
+`just ci-coverage`) and `E2E (<platform>)`, one per platform of the `e2e-platforms` input
+(`linux` by default, `linux, windows`, or empty for none): `tauri-driver` and the
+platform's WebDriver, `just ci-e2e`, then `e2e-output/` kept as the artifact
+`e2e-output-<platform>` for 14 days, pass or fail. Frontend
 and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
 On a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`, `audit`
 runs `security-audit.yml` too, with the weekly audit's values: the whole lockfile is
@@ -109,6 +111,7 @@ jobs:
       contents: read
     with:
       platforms: windows # the release's platforms
+      e2e-platforms: windows # where the scenarios run
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 ```

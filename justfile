@@ -12,11 +12,19 @@ ci-backend:
     cargo clippy --locked --all-targets -- -D warnings
     cargo sqlx prepare --check
 
-# E2E job (Rust, Node, the database, WebKitWebDriver, Xvfb, tauri-driver): build the app,
-# then drive its real window on a virtual display. Files to keep go in e2e-output/.
+# E2E job on Linux (Rust, Node, the database, WebKitWebDriver, Xvfb, tauri-driver): build
+# the app, then drive its real window on a virtual display. Files to keep go in e2e-output/.
+[linux]
 ci-e2e:
     npx tauri build --debug --no-bundle
     env -u WAYLAND_DISPLAY GDK_BACKEND=x11 dbus-run-session -- xvfb-run --auto-servernum npm run test:e2e
+
+# E2E job on Windows (Rust, Node, SQLX_OFFLINE, Edge WebDriver on PATH, tauri-driver): the
+# same, in the runner's own session.
+[windows]
+ci-e2e:
+    npx tauri build --debug --no-bundle
+    npm run test:e2e
 
 # Backend job, after ci-backend (cargo-llvm-cov installed): the tests under coverage.
 [working-directory: 'src-tauri']
