@@ -139,7 +139,8 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
    `latest.json` has one entry per format, `<target>-<format>`, which the updater reads
    first by the format the app was installed from, and `<target>` for the platform's
    main format. The job fails if an entry, its signature or its file is missing. The
-   owner writes the notes and publishes it.
+   draft is titled `<productName> v<version>`, the app's name from `tauri.conf.json`
+   (the repository's name without one). The owner writes the notes and publishes it.
 
 Installers are not code-signed for Windows or macOS: the updater's signature is Tauri's
 own. The platforms are the project's choice, its only input:

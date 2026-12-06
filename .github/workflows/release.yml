@@ -222,6 +222,7 @@ jobs:
           sparse-checkout: |
             package.json
             package-lock.json
+            src-tauri/tauri.conf.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -303,13 +304,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           files=("$RUNNER_TEMP"/release/*)
+          # "<productName> v<version>", the app's name from tauri.conf.json; the repository's
+          # name when the configuration has none.
+          name=$(jq -r '.productName // empty' src-tauri/tauri.conf.json)
+          title="${name:-${GH_REPO#*/}} v$VERSION"
           # A run again after a partial upload replaces the files of the draft it made.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}"
+            gh release edit "$GITHUB_REF_NAME" --title "$title"
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$title" \
               --notes "Notes pending." "${files[@]}"
           fi
