@@ -83,3 +83,4 @@ jobs:
     with:
       # macOS is built by the sample's release (sample-v* tags), not on each pull request.
       platforms: windows, linux
+      e2e-platforms: linux, windows
