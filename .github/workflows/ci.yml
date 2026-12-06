@@ -84,3 +84,13 @@ jobs:
       # macOS is built by the sample's release (sample-v* tags), not on each pull request.
       platforms: windows, linux
       e2e-platforms: linux, windows
+
+  # The shared screen comparison, on the sample's screen.
+  screens:
+    needs: quality
+    uses: $/.github/workflows/screens.yml
+    permissions:
+      actions: read # the E2E artifacts of this run and of main's
+      pull-requests: write # the comment that lists the screens
+    with:
+      threshold: "0.3"

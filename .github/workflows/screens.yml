@@ -1,0 +1,187 @@
+name: Screens
+
+# The screens the E2E scenarios capture (the PNG files under e2e-output/), compared with the
+# same screens of main's last green run of the caller's workflow, platform by platform. A
+# pull request whose screens differ beyond the threshold fails when it touches no frontend
+# file: a regression the change did not ask for. When it touches the frontend, the
+# differences are listed, expected. One comment on the pull request, edited on each run,
+# lists them.
+#
+# It runs none of the project's code: it reads the artifacts the E2E jobs of this run and of
+# main's run left. That is why it is a workflow of its own, called after quality: only the
+# callers that want it grant it `actions: read` and `pull-requests: write`.
+
+on:
+  workflow_call:
+    inputs:
+      threshold:
+        description: "The share of a screen's pixels that may differ, in percent (e.g. 0.3)"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  screens:
+    name: Screens
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # the E2E artifacts of this run and of main's last green run
+      pull-requests: write # the comment that lists the screens
+    steps:
+      - name: Compare with main's last green run
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          THRESHOLD: ${{ inputs.threshold }}
+          # Numbers with a dot, whatever the runner's locale.
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          if [[ ! $THRESHOLD =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::threshold '$THRESHOLD' is not a percentage such as 0.3."
+            exit 1
+          fi
+          # ImageMagick 6 names it convert, 7 magick.
+          command -v magick >/dev/null || command -v convert >/dev/null ||
+            sudo apt-get install -y --no-install-recommends imagemagick
+          im=$(command -v magick || command -v convert)
+          # download <run> <folder>: each e2e-output-<platform> artifact of a run, by name, into
+          # <folder>/e2e-output-<platform>/.
+          download() {
+            local name
+            for name in $(gh api "repos/$REPO/actions/runs/$1/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.expired | not) | .name | select(startswith("e2e-output-"))'); do
+              gh run download "$1" -R "$REPO" -n "$name" -D "$2/$name"
+            done
+          }
+          download "$RUN_ID" current
+          report="$RUNNER_TEMP/report.md"
+          rows="$RUNNER_TEMP/rows.md"
+          : > "$rows"
+
+          # The caller's workflow (github.* is the caller's in a called workflow).
+          workflow=${WORKFLOW_REF#"$REPO"/}
+          workflow=${workflow%%@*}
+          baseline=$(gh run list -R "$REPO" --workflow "${workflow##*/}" --branch main --event push \
+            --status success --limit 1 --json databaseId,createdAt \
+            --jq '.[0] | select(.) | "\(.databaseId) \(.createdAt)"')
+          base_note="no green run of \`${workflow##*/}\` on main"
+          if [[ -n $baseline ]]; then
+            base_id=${baseline%% *}
+            base_note="[run $base_id](https://github.com/$REPO/actions/runs/$base_id) of ${baseline#* }"
+            download "$base_id" baseline
+            compgen -G 'baseline/*' >/dev/null || base_note="$base_note, which kept no screens"
+          fi
+
+          frontend=false
+          if gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' |
+            grep -qE '^(src|public)/|^index\.html$|\.(css|tsx)$'; then
+            frontend=true
+          fi
+
+          captured=0 differing=0 regressions=0
+          shopt -s globstar nullglob
+          for current in current/*/**/*.png; do
+            rel=${current#current/}
+            platform=${rel%%/*}; platform=${platform#e2e-output-}
+            screen=${rel#*/}
+            base="baseline/${rel}"
+            captured=$((captured + 1))
+            if [[ ! -f $base ]]; then
+              echo "| $platform | \`$screen\` | new | |" >> "$rows"
+              continue
+            fi
+            if [[ "$("$im" "$current" -format '%w %h' info:)" != "$("$im" "$base" -format '%w %h' info:)" ]]; then
+              share=100
+            else
+              # The share of pixels whose difference passes 3 %, counted the same way by
+              # ImageMagick 6 and 7 (compare's AE metric changed between them).
+              share=$("$im" "$base" "$current" -alpha off -colorspace sRGB -compose difference \
+                -composite -colorspace gray -threshold 3% -format '%[fx:100*mean]' info:)
+              if [[ ! $share =~ ^[0-9.]+(e[+-]?[0-9]+)?$ ]]; then
+                echo "::error::ImageMagick could not compare $screen ($platform): $share"
+                exit 1
+              fi
+              share=$(awk -v s="$share" 'BEGIN { printf "%.3f", s }')
+            fi
+            if awk -v s="$share" -v t="$THRESHOLD" 'BEGIN { exit !(s > t) }'; then
+              differing=$((differing + 1))
+              if [[ $frontend == true ]]; then
+                status="differs, expected: the frontend changed"
+              else
+                status="**regression**"
+                regressions=$((regressions + 1))
+              fi
+              echo "| $platform | \`$screen\` | $share % | $status |" >> "$rows"
+            else
+              echo "| $platform | \`$screen\` | $share % | |" >> "$rows"
+            fi
+          done
+
+          # The runner images, when the E2E jobs wrote them: a new image moves every screen.
+          images=""
+          for file in current/*/runner-image.txt; do
+            rel=${file#current/}
+            was=$(cat "baseline/$rel" 2>/dev/null || echo unknown)
+            now=$(cat "$file")
+            platform=${rel%%/*}; platform=${platform#e2e-output-}
+            [[ $was == "$now" ]] || images="$images $platform: $was → $now."
+          done
+
+          {
+            echo "<!-- tauri-ci:screens -->"
+            echo "### Screens"
+            echo
+            echo "$captured captured, $differing beyond $THRESHOLD %, compared with $base_note."
+            if [[ $frontend == true ]]; then
+              echo "This pull request touches the frontend: differences are expected and listed."
+            fi
+            if [[ -n $images ]]; then
+              echo
+              echo "The runner image changed since the baseline:$images Every screen may move with it."
+            fi
+            if [[ $captured -gt 0 ]]; then
+              echo
+              echo "| Platform | Screen | Differing | |"
+              echo "|---|---|---|---|"
+              cat "$rows"
+            fi
+            echo
+            echo "The screens are in the \`e2e-output-*\` artifacts of [this run](https://github.com/$REPO/actions/runs/$RUN_ID)."
+          } > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          echo "regressions=$regressions" >> "$GITHUB_OUTPUT"
+          echo "captured=$captured" >> "$GITHUB_OUTPUT"
+      - name: Comment on the pull request
+        if: steps.compare.outputs.captured != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        # Best effort: a read-only token (a fork, Dependabot) leaves the job summary only.
+        run: |
+          body=$(cat "$RUNNER_TEMP/report.md")
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.body | startswith("<!-- tauri-ci:screens -->")) | .id' | head -n 1) || true
+          if [[ -n $id ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" >/dev/null ||
+              echo "::warning::The screens comment could not be updated; see the job summary."
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" >/dev/null ||
+              echo "::warning::The screens comment could not be posted; see the job summary."
+          fi
+      - name: Fail on a regression
+        env:
+          REGRESSIONS: ${{ steps.compare.outputs.regressions }}
+        run: |
+          if [[ $REGRESSIONS != 0 ]]; then
+            echo "::error::$REGRESSIONS screen(s) differ from main's while this pull request touches no frontend file."
+            exit 1
+          fi

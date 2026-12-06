@@ -74,7 +74,8 @@ Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backen
 `just ci-coverage`) and `E2E (<platform>)`, one per platform of the `e2e-platforms` input
 (`linux` by default, `linux, windows`, or empty for none): `tauri-driver` and the
 platform's WebDriver, `just ci-e2e`, then `e2e-output/` kept as the artifact
-`e2e-output-<platform>` for 14 days, pass or fail. Frontend
+`e2e-output-<platform>` for 14 days, pass or fail, with the runner image named in
+`runner-image.txt` for `screens.yml`. Frontend
 and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
 On a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`, `audit`
 runs `security-audit.yml` too, with the weekly audit's values: the whole lockfile is
@@ -181,6 +182,39 @@ jobs:
     uses: phileggel/tauri-ci/.github/workflows/security-audit.yml@<sha> # vX.Y.Z
     permissions:
       contents: read
+```
+
+### `screens.yml`
+
+Optional. On a pull request, compares each PNG the E2E scenarios wrote under
+`e2e-output/` with the same file in main's last green run of the caller's workflow,
+platform by platform: the share of pixels whose difference passes 3 %. When a screen
+differs beyond the `threshold` input (in percent) and the pull request touches no frontend
+file (`src/`, `public/`, `index.html`, `*.css`, `*.tsx`), the job fails: a regression the
+change did not ask for. When it touches the frontend, the differences are listed,
+expected.
+
+One comment on the pull request, edited on each run, lists the screens and links the
+artifacts. A read-only token (a fork, Dependabot) leaves the job summary only, without
+failing. The report also says when the runner image changed since the baseline, since
+every screen may move with it. Without a green run on main, or once its artifacts have
+expired (14 days), there is nothing to compare, and the report says so.
+
+It runs none of the project's code: it reads the artifacts. That is why it is a workflow
+of its own, which only the projects that want it call, after `quality`, granting the two
+permissions it needs. Its check, `screens / Screens`, is one more check for the branch rules
+to require:
+
+```yaml
+jobs:
+  screens:
+    needs: quality
+    uses: phileggel/tauri-ci/.github/workflows/screens.yml@<sha> # vX.Y.Z
+    permissions:
+      actions: read # the E2E artifacts of this run and of main's
+      pull-requests: write # the comment
+    with:
+      threshold: "0.3"
 ```
 
 ## Actions
