@@ -73,8 +73,11 @@ Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backen
 `just ci-coverage`) and `E2E` (the same set up, WebKitWebDriver, Xvfb, `tauri-driver`,
 `just ci-e2e`, then `e2e-output/` kept as an artifact for 14 days, pass or fail). Frontend
 and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
-`Quality` passes only when all three did. The caller keeps its trigger, its
-concurrency and its own jobs:
+On a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`, `audit`
+runs `security-audit.yml` too, with the weekly audit's values: the whole lockfile is
+audited before the pull request merges. Any other pull request skips it. `Quality` passes
+only when every job that ran did. The caller keeps its trigger, its concurrency and its
+own jobs:
 
 ```yaml
 name: Quality
