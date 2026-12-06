@@ -75,9 +75,14 @@ Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backen
 and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
 On a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`, `audit`
 runs `security-audit.yml` too, with the weekly audit's values: the whole lockfile is
-audited before the pull request merges. Any other pull request skips it. `Quality` passes
-only when every job that ran did. The caller keeps its trigger, its concurrency and its
-own jobs:
+audited before the pull request merges. Any other pull request skips it.
+
+A pull request that changes only documents (`*.md` at any depth, `docs/`) skips
+`Frontend`, `Backend` and `E2E`: `Quality` passes in about a minute. The `doc-paths` input
+adds paths that count as documents, as git glob pathspecs separated by spaces. A push and
+a tag always run everything. `Changes` reads the diff first; `Quality` passes only when
+every job that had to run did. The caller keeps its trigger, its concurrency and its own
+jobs:
 
 ```yaml
 name: Quality

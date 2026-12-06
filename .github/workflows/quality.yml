@@ -2,11 +2,21 @@ name: Quality
 
 # The checks every pull request of a Tauri app passes, through the project's own just
 # recipes: ci-frontend, ci-backend, ci-coverage, ci-e2e; and, on a pull request that changes
-# a lockfile, the security audit. One check, Quality, sums them up for the branch rules. The caller owns the trigger and the concurrency; checks only one
-# project runs stay jobs of its own next to this one.
+# a lockfile, the security audit. A pull request that changes only documents skips the
+# recipes. One check, Quality, sums them up for the branch rules. The caller owns the
+# trigger and the concurrency; checks only one project runs stay jobs of its own next to
+# this one.
 
 on:
   workflow_call:
+    inputs:
+      doc-paths:
+        description: >-
+          Paths that count as documents besides *.md and docs/, as git glob pathspecs
+          separated by spaces (for example "notes/** *.txt")
+        type: string
+        required: false
+        default: ""
     secrets:
       CODECOV_TOKEN:
         description: "Codecov upload token; without it, nothing is uploaded"
@@ -15,8 +25,45 @@ on:
 permissions: {}
 
 jobs:
+  # What the pull request changed: the code (anything but documents), and the lockfiles.
+  # A push or a tag always counts as both, so the release finds a real Quality.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.diff.outputs.code || 'true' }}
+      lockfiles: ${{ steps.diff.outputs.lockfiles || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          # The merge commit and its parents: the first parent is the base branch.
+          fetch-depth: 2
+      - name: Compare with the base branch
+        id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          DOC_PATHS: ${{ inputs.doc-paths }}
+        run: |
+          set -f # the paths are pathspecs for git, not globs for the shell
+          exclude=(':(exclude,glob)**/*.md' ':(exclude,glob)docs/**')
+          for path in $DOC_PATHS; do exclude+=(":(exclude,glob)$path"); done
+          code=$(git diff --name-only HEAD^1 HEAD -- . "${exclude[@]}")
+          lockfiles=$(git diff --name-only HEAD^1 HEAD -- package-lock.json src-tauri/Cargo.lock)
+          echo "Changed beyond documents: ${code:-nothing}"
+          echo "Lockfiles changed: ${lockfiles:-none}"
+          # Always true or false: an empty output would fall back to a push's value.
+          echo "code=$(if [[ -n $code ]]; then echo true; else echo false; fi)" >> "$GITHUB_OUTPUT"
+          echo "lockfiles=$(if [[ -n $lockfiles ]]; then echo true; else echo false; fi)" >> "$GITHUB_OUTPUT"
+
   frontend:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -43,6 +90,8 @@ jobs:
 
   backend:
     name: Backend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -78,6 +127,8 @@ jobs:
 
   e2e:
     name: E2E
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -111,59 +162,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Did the pull request change a lockfile? Only then does the audit below run: it audits the
-  # whole lockfile, and while an advisory stands only its fix changes the lockfile.
-  lockfiles:
-    name: Lockfiles
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
-        with:
-          persist-credentials: false
-          # The merge commit and its parents: the first parent is the base branch.
-          fetch-depth: 2
-      - name: Compare the lockfiles with the base branch
-        id: diff
-        if: github.event_name == 'pull_request'
-        run: |
-          changed=$(git diff --name-only HEAD^1 HEAD -- package-lock.json src-tauri/Cargo.lock)
-          echo "Lockfiles changed: ${changed:-none}"
-          echo "changed=${changed:+true}" >> "$GITHUB_OUTPUT"
-
   # The weekly audit's own workflow, so the commands and values are the same.
   audit:
-    needs: lockfiles
-    if: needs.lockfiles.outputs.changed == 'true'
+    needs: changes
+    if: needs.changes.outputs.lockfiles == 'true'
     uses: $/.github/workflows/security-audit.yml
     permissions:
       contents: read
 
   quality:
     name: Quality
-    needs: [frontend, backend, e2e, lockfiles, audit]
+    needs: [changes, frontend, backend, e2e, audit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Every job passed
+      - name: Every job that had to run passed
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          LOCKFILES: ${{ needs.changes.outputs.lockfiles }}
           FRONTEND: ${{ needs.frontend.result }}
           BACKEND: ${{ needs.backend.result }}
           E2E: ${{ needs.e2e.result }}
-          LOCKFILES: ${{ needs.lockfiles.result }}
           AUDIT: ${{ needs.audit.result }}
         run: |
-          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E, lockfiles: $LOCKFILES, audit: $AUDIT"
-          test "$FRONTEND" = success
-          test "$BACKEND" = success
-          test "$E2E" = success
-          test "$LOCKFILES" = success
-          # Skipped when no lockfile changed.
-          test "$AUDIT" = success || test "$AUDIT" = skipped
+          echo "changes: $CHANGES (code: $CODE, lockfiles: $LOCKFILES)"
+          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E, audit: $AUDIT"
+          test "$CHANGES" = success
+          # A job may be skipped only when what it checks did not change.
+          if [[ $CODE == true ]]; then
+            test "$FRONTEND" = success
+            test "$BACKEND" = success
+            test "$E2E" = success
+          fi
+          if [[ $LOCKFILES == true ]]; then
+            test "$AUDIT" = success
+          fi
