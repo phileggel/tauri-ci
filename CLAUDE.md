@@ -57,3 +57,5 @@ The owner's decision of 2026-12-05:
 - It never pushes `main`, never force-pushes, never publishes a release (it leaves drafts),
   and never changes the repository's settings (rulesets, environments, secrets, keys). For
   a setting it writes a script the owner reads and runs.
+
+<!-- probe: a document-only change, for #24; this PR is closed unmerged -->
