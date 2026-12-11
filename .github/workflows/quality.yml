@@ -153,7 +153,7 @@ jobs:
       - uses: $/actions/setup-rust
       - uses: $/actions/setup-sqlx
       - uses: $/actions/setup-just
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: cargo-llvm-cov@0.9.2
       - name: just ci-backend
