@@ -37,7 +37,7 @@ what a project provides (the contract).
 
 ## Checks and versions
 
-- Every change is a pull request. `main` requires `actionlint`, `zizmor`, `sample`,
+- Every change is a pull request. `main` requires `actionlint`, `zizmor`,
   `audit / Audit` and `quality / Quality`.
 - A change to `release.yml` is tested end to end before its version is tagged: a
   `sample-v<version>` tag on `main` (the sample's version files moved to match) drafts a
@@ -49,7 +49,7 @@ what a project provides (the contract).
 
 The owner's decision of 2026-12-05:
 
-- It merges a pull request (squash, branch deleted) once the five required checks are
+- It merges a pull request (squash, branch deleted) once the four required checks are
   green, without asking.
 - It pushes a `sample-v*` tag on `main` to test the release: a test, not a version.
 - It pushes a version tag `vX.Y.Z` (annotated, on `main`) only after the owner's "ok" in
