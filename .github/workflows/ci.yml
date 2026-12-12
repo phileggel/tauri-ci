@@ -48,34 +48,14 @@ jobs:
           version: 1.33.1
           advanced-security: false
 
-  # The sample app at the root, set up by this branch's actions: built and tested.
-  sample:
-    name: sample
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/actions/setup-linux
-      - uses: $/actions/setup-rust
-      - uses: $/actions/setup-node
-      - uses: $/actions/setup-sqlx
-      - name: Build the frontend
-        run: npm run build
-      - name: Test the backend
-        working-directory: src-tauri
-        run: cargo test --locked
-
   # The shared security audit, on the sample app.
   audit:
     uses: $/.github/workflows/security-audit.yml
     permissions:
       contents: read
 
-  # The shared quality checks, on the sample app's ci-* recipes.
+  # The shared quality checks, on the sample app's ci-* recipes: every setup action, the
+  # frontend build, the Rust tests on Linux (ci-coverage) and on Windows (ci-windows).
   quality:
     uses: $/.github/workflows/quality.yml
     permissions:

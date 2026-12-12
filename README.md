@@ -249,11 +249,12 @@ same commit as the workflow, so a tag's workflows always run that tag's actions.
 On every pull request:
 
 - `actionlint` (workflow syntax) and `zizmor` (workflow security);
-- `sample`: the root of this repository is a minimal Tauri app (one window, one command,
-  one table checked by sqlx at compile time), set up by the actions above, then built
-  and tested;
 - `audit`: the security audit, run on the sample app;
-- `quality`: the quality workflow, run on the sample app.
+- `quality`: the quality workflow, run on the sample app. The root of this repository is
+  a minimal Tauri app (one window, one command, one table checked by sqlx at compile
+  time): its `ci-*` recipes build it and test it through every action above, on Linux
+  and on Windows;
+- `screens`: the screen comparison, run on the sample app's one screen.
 
 A `sample-v*` tag on `main` runs the release workflow on the sample app, for the three
 platforms, signed with the sample's own updater key, up to a draft release.
