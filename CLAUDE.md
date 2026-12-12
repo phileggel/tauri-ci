@@ -12,7 +12,8 @@ what a project provides (the contract).
 - Nothing that serves one project only: a check one project needs stays in that project, as
   a job next to the shared workflow.
 - A value is aligned for every project, not an input. An input exists only where projects
-  truly differ (today: the release's `platforms`); only the owner adds one.
+  truly differ (today: the platforms of the release, of the builds and of E2E, the paths
+  that count as documents, and the screens' threshold); only the owner adds one.
 - The sample app at the root is the reference layout and the test of every workflow and
   action. It stays minimal: one window, one command, one table, one scenario.
 

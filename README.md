@@ -69,29 +69,38 @@ git ls-remote --tags https://github.com/phileggel/tauri-ci 'vX.Y.Z^{}'
 
 ### `quality.yml`
 
-Three jobs and their sum: `Frontend` (`setup-node`, `just ci-frontend`), `Backend`
-(`setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then
-`just ci-coverage`) and `E2E (<platform>)`, one per platform of the `e2e-platforms` input
-(`linux` by default, `linux, windows`, or empty for none): `tauri-driver` and the
-platform's WebDriver, `just ci-e2e`, then `e2e-output/` kept as the artifact
+One check, `Quality`, sums up the jobs of a pull request: the branch rules require it
+alone.
+
+| Job | What it runs | When |
+|---|---|---|
+| `Changes` | reads what the pull request changed | always |
+| `Frontend` | `setup-node`, `just ci-frontend` | the code changed |
+| `Backend` | `setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then `just ci-coverage` | the code changed |
+| `E2E (<platform>)` | `tauri-driver` and the platform's WebDriver, `just ci-e2e` | the code changed, once per platform of `e2e-platforms` |
+| `Build (<platform>)` | `tauri build --no-bundle`, then `just ci-<platform>` if the project has that recipe | the code changed, once per platform of `platforms` |
+| `audit` | `security-audit.yml` | a lockfile changed |
+| `Quality` | passes only when every job that had to run did | always |
+
+The code is everything but documents: `*.md` at any depth and `docs/`, plus the paths of
+the `doc-paths` input (git glob pathspecs separated by spaces). A pull request that
+changes only documents runs `Changes` and `Quality` alone, in about a minute. A push and a
+tag always count as a change to the code.
+
+`E2E` runs once per platform of the `e2e-platforms` input: `linux` by default,
+`linux, windows`, or empty for none. Each job keeps `e2e-output/` as the artifact
 `e2e-output-<platform>` for 14 days, pass or fail, with the runner image named in
-`runner-image.txt` for `screens.yml`. Frontend
-and Backend upload their coverage to Codecov when the caller passes `CODECOV_TOKEN`.
-On a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`, `audit`
-runs `security-audit.yml` too, with the weekly audit's values: the whole lockfile is
-audited before the pull request merges. Any other pull request skips it.
+`runner-image.txt` for `screens.yml`.
 
-A pull request that changes only documents (`*.md` at any depth, `docs/`) skips
-`Frontend`, `Backend` and `E2E`: `Quality` passes in about a minute. The `doc-paths` input
-adds paths that count as documents, as git glob pathspecs separated by spaces. A push and
-a tag always run everything. `Changes` reads the diff first; `Quality` passes only when
-every job that had to run did.
+`Build` runs once per platform of the `platforms` input, in the release's format
+(`windows, linux`), on the release's runners and with `SQLX_OFFLINE`: a pull request fails
+where the version tag would. Without the input, there is no `Build` job. A project that
+needs both the scenarios and the build on one platform names it in both inputs.
 
-With the `platforms` input (the release's format: `windows, linux`), each pull request
-also builds the app on each of those platforms, one `Build (<platform>)` job each, on the
-release's runners: `tauri build --no-bundle` with `SQLX_OFFLINE`, so a pull request fails
-where the version tag would. Then the job runs `ci-<platform>` if the project has that
-recipe. Without the input, nothing is built beyond Linux.
+`audit` runs on a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`,
+with the weekly audit's values: the whole lockfile is audited before the pull request
+merges. `Frontend` and `Backend` upload their coverage to Codecov when the caller passes
+`CODECOV_TOKEN`.
 
 The caller keeps its trigger, its concurrency and its own jobs:
 
@@ -268,11 +277,3 @@ release at least 7 days old. One issue lists the pins behind: the workflow updat
 and closes it once none is. It reads crates.io for the crates and GitHub for actionlint.
 
 The sample app is also the reference for the layout a project provides.
-
-## Plan
-
-1. This repository and its own checks.
-2. The security audit.
-3. A sample Tauri app, and the install actions: Rust, Linux packages, Node, sqlx.
-4. Quality, with its `Quality` check, and E2E.
-5. The release: build without the signing key, then sign in a separate job.

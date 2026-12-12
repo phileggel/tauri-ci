@@ -41,7 +41,8 @@ permissions: {}
 
 jobs:
   # What the pull request changed: the code (anything but documents), and the lockfiles.
-  # A push or a tag always counts as both, so the release finds a real Quality.
+  # A push or a tag always counts as a change to the code, so the release finds a real
+  # Quality; the lockfiles are audited on the pull request that changes them.
   changes:
     name: Changes
     runs-on: ubuntu-24.04
