@@ -103,7 +103,9 @@ on:
     branches: [main]
 concurrency:
   group: quality-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's older run gives way to its newer push; a run of main is never
+  # cancelled, since the release requires `quality / Quality` green on the tagged commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: {}
 jobs:
   quality:
@@ -125,7 +127,8 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
    minutes for it); its version that of `Cargo.toml`, `Cargo.lock`, `package.json`,
    `package-lock.json` and `tauri.conf.json` (when that file names one).
 2. `Build (<platform>)`, for each platform the caller names: the bundles, built without
-   the signing key and with `SQLX_OFFLINE`.
+   the signing key, with `SQLX_OFFLINE`, and without any cache: what ships is compiled
+   from the tagged sources and the lockfiles alone.
 
    | Platform | Runner | Update files (`latest.json` keys) | Also attached |
    |---|---|---|---|
@@ -230,7 +233,7 @@ same commit as the workflow, so a tag's workflows always run that tag's actions.
 | Action | What it does |
 |---|---|
 | `setup-linux` | The system packages a Tauri 2 app needs to build on Ubuntu 24.04. |
-| `setup-rust` | `rustup toolchain install` in `src-tauri`, which installs what `rust-toolchain.toml` names and fails without one; then the build cache of `src-tauri`. |
+| `setup-rust` | `rustup toolchain install` in `src-tauri`, which installs what `rust-toolchain.toml` names and fails without one; then the build cache of `src-tauri`, restored on every run and saved by the runs of `main` only. |
 | `setup-node` | Node 24 with the npm cache, then `npm ci`. |
 | `setup-just` | `just` 1.59.0. |
 | `setup-sqlx` | `sqlx-cli` at the version of `sqlx` in `src-tauri/Cargo.lock` (cached), then a database built from `src-tauri/migrations`, named by `DATABASE_URL` for the rest of the job. Nothing without a migrations folder. |

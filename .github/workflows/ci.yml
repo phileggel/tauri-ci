@@ -9,7 +9,9 @@ permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's older run gives way to its newer push. A run of main is never
+  # cancelled: the release requires `quality / Quality` green on the tagged commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   actionlint:
