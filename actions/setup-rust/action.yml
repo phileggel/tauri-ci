@@ -1,7 +1,8 @@
 name: Set up Rust
 description: >-
   The toolchain and components that rust-toolchain.toml names (at the root or in
-  src-tauri), and the build cache of src-tauri.
+  src-tauri), and the build cache of src-tauri: restored on every run, saved by the
+  runs of main only.
 
 runs:
   using: composite
@@ -17,3 +18,7 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: src-tauri
+        # A pull request restores main's cache and saves none of its own: a run of main
+        # cannot read a pull request's cache, so that copy only fills the repository's
+        # 10 GB, which evicts main's caches.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

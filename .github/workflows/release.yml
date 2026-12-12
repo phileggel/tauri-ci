@@ -4,7 +4,8 @@ name: Release
 # signing key. Then one job, in the caller's `release` environment, signs each update file
 # with the version it is for, writes latest.json and drafts the GitHub release; the owner
 # publishes it. The signing job never runs the build's dependencies: it gets the bundles
-# alone, and the signer from the lockfile with no install script run.
+# alone, and the signer from the lockfile with no install script run. No job restores a
+# cache: what ships is compiled from the tagged sources and the lockfiles alone.
 #
 # The tag is checked first: on main, its `quality / Quality` check green, its version that
 # of every version file. The build compiles with SQLX_OFFLINE: the `.sqlx` folder that
@@ -144,8 +145,20 @@ jobs:
           persist-credentials: false
       - if: matrix.platform == 'linux'
         uses: $/actions/setup-linux
-      - uses: $/actions/setup-rust
-      - uses: $/actions/setup-node
+      # No cache in a release: what ships is compiled from the tagged sources and the
+      # lockfiles alone. So the toolchain and Node are installed here, not by setup-rust
+      # and setup-node, which restore the build cache and the npm cache.
+      - name: Install the toolchain of rust-toolchain.toml
+        working-directory: src-tauri
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the npm dependencies
+        run: npm ci
       - name: Build, without the signing key
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -236,6 +249,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Install the signer from the lockfile, without running any script
         run: npm ci --ignore-scripts
       - name: Sign each update file with its version, and write latest.json
