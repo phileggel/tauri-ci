@@ -7,21 +7,26 @@ name: Quality
 # recipes and the builds. One check, Quality, sums them up for the branch rules. The caller
 # owns the trigger and the concurrency; checks only one project runs stay jobs of its own
 # next to this one.
+#
+# A pull request runs the builds and the scenarios on Linux alone. Any other run (a push to
+# main, a workflow_dispatch on a branch) runs them on every platform the caller names.
 
 on:
   workflow_call:
     inputs:
       platforms:
         description: >-
-          The platforms each pull request builds the app on, as the release's input:
-          comma-separated, among windows, linux, macos. Empty: no build
+          The platforms the app is built on, as the release's input: comma-separated, among
+          windows, linux, macos. A pull request builds on linux alone, if named. Empty: no
+          build
         type: string
         required: false
         default: ""
       e2e-platforms:
         description: >-
           The platforms the E2E scenarios run on, one job each: comma-separated, among
-          linux, windows (tauri-driver has no macOS). Empty: no E2E job
+          linux, windows (tauri-driver has no macOS). A pull request runs them on linux
+          alone, if named. Empty: no E2E job
         type: string
         required: false
         default: linux
@@ -60,10 +65,12 @@ jobs:
         env:
           PLATFORMS: ${{ inputs.platforms }}
           E2E_PLATFORMS: ${{ inputs.e2e-platforms }}
+          EVENT: ${{ github.event_name }}
         # The same names and runners as release.yml's.
         run: |
           set -euo pipefail
-          # matrix <output> <allowed platforms> <names>: one entry per platform named.
+          # matrix <output> <allowed platforms> <names>: one entry per platform named. On a
+          # pull request, linux alone: the others wait for main, where the release reads them.
           matrix() {
             local output=$1 allowed=$2 name entries=()
             IFS=', ' read -r -a names <<< "$3"
@@ -72,6 +79,10 @@ jobs:
               if [[ " $allowed " != *" $name "* ]]; then
                 echo "::error::Unknown platform '$name' for $output: one of $allowed."
                 exit 1
+              fi
+              if [[ $EVENT == pull_request && $name != linux ]]; then
+                echo "$output: $name waits for the run of main."
+                continue
               fi
               case "$name" in
                 windows) entries+=('{"platform":"windows","runner":"windows-2025"}') ;;
@@ -256,7 +267,7 @@ jobs:
           retention-days: 14
 
   # The app built on each platform the caller names, as the release builds it but without
-  # the bundles and without LTO: a pull request fails where the version tag would. Then the
+  # the bundles and without LTO: the run fails where the version tag would. Then the
   # platform's own recipe, ci-<platform>, when the project has one (tests only that platform
   # can run).
   build:

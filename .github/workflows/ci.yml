@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # On a branch that changes what runs on Windows: a pull request runs Linux alone.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -57,7 +59,8 @@ jobs:
       contents: read
 
   # The shared quality checks, on the sample app's ci-* recipes: every setup action, the
-  # frontend build, the Rust tests on Linux (ci-coverage) and on Windows (ci-windows).
+  # frontend build, the Rust tests on Linux (ci-coverage) and on Windows (ci-windows). A
+  # pull request runs the Linux jobs alone.
   quality:
     uses: $/.github/workflows/quality.yml
     permissions:

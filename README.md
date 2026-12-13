@@ -77,8 +77,8 @@ alone.
 | `Changes` | reads what the pull request changed | always |
 | `Frontend` | `setup-node`, `just ci-frontend` | the code changed |
 | `Backend` | `setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then `just ci-coverage` | the code changed |
-| `E2E (<platform>)` | `tauri-driver` and the platform's WebDriver, `just ci-e2e` | the code changed, once per platform of `e2e-platforms` |
-| `Build (<platform>)` | `tauri build --no-bundle`, then `just ci-<platform>` if the project has that recipe | the code changed, once per platform of `platforms` |
+| `E2E (<platform>)` | `tauri-driver` and the platform's WebDriver, `just ci-e2e` | the code changed, once per platform of `e2e-platforms`; on a pull request, Linux alone |
+| `Build (<platform>)` | `tauri build --no-bundle`, then `just ci-<platform>` if the project has that recipe | the code changed, once per platform of `platforms`; on a pull request, Linux alone |
 | `audit` | `security-audit.yml` | a lockfile changed |
 | `Quality` | passes only when every job that had to run did | always |
 
@@ -87,14 +87,22 @@ the `doc-paths` input (git glob pathspecs separated by spaces). A pull request t
 changes only documents runs `Changes` and `Quality` alone, in about a minute. A push and a
 tag always count as a change to the code.
 
+A pull request runs `E2E` and `Build` on Linux alone, when the input names it: the Windows
+jobs are the longest. The run of `main` after the merge runs every platform named, and the
+release requires that run green. So a problem that only Windows or macOS has shows after
+the merge, and must be fixed on `main` before a release. To run every platform before the
+merge, for a change that may break one, start the caller's workflow by hand on the branch
+(`gh workflow run quality.yml --ref <branch>`): the caller needs the `workflow_dispatch`
+trigger.
+
 `E2E` runs once per platform of the `e2e-platforms` input: `linux` by default,
 `linux, windows`, or empty for none. Each job keeps `e2e-output/` as the artifact
 `e2e-output-<platform>` for 14 days, pass or fail, with the runner image named in
 `runner-image.txt` for `screens.yml`.
 
 `Build` runs once per platform of the `platforms` input, in the release's format
-(`windows, linux`), on the release's runners and with `SQLX_OFFLINE`: a pull request fails
-where the version tag would. It uses the project's release profile except `lto`, which is
+(`windows, linux`), on the release's runners and with `SQLX_OFFLINE`: the run fails where
+the version tag would. It uses the project's release profile except `lto`, which is
 off here whatever `Cargo.toml` says: LTO takes minutes at every build and no cache avoids
 it. The release keeps the project's value. Without the input, there is no `Build` job. A
 project that needs both the scenarios and the build on one platform names it in both
@@ -113,6 +121,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # every platform, on a branch, before its merge
 concurrency:
   group: quality-${{ github.ref }}
   # A pull request's older run gives way to its newer push; a run of main is never
@@ -207,7 +216,7 @@ jobs:
 
 Optional. On a pull request, compares each PNG the E2E scenarios wrote under
 `e2e-output/` with the same file in main's last green run of the caller's workflow,
-platform by platform: the share of pixels whose difference passes 3 %. When a screen
+platform by platform (a pull request captures Linux's alone): the share of pixels whose difference passes 3 %. When a screen
 differs beyond the `threshold` input (in percent) and the pull request touches no frontend
 file (`src/`, `public/`, `index.html`, `*.css`, `*.tsx`), the job fails: a regression the
 change did not ask for. When it touches the frontend, the differences are listed,
@@ -267,8 +276,9 @@ On every pull request:
 - `audit`: the security audit, run on the sample app;
 - `quality`: the quality workflow, run on the sample app. The root of this repository is
   a minimal Tauri app (one window, one command, one table checked by sqlx at compile
-  time): its `ci-*` recipes build it and test it through every action above, on Linux
-  and on Windows;
+  time): its `ci-*` recipes build it and test it through every action above, on Linux,
+  and on Windows once on `main`. A change to what runs on Windows is tested before its
+  merge by hand: `gh workflow run ci.yml --ref <branch>`;
 - `screens`: the screen comparison, run on the sample app's one screen.
 
 A `sample-v*` tag on `main` runs the release workflow on the sample app, for the three
