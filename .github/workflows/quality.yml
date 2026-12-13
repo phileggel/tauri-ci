@@ -3,10 +3,10 @@ name: Quality
 # The checks every pull request of a Tauri app passes, through the project's own just
 # recipes: ci-frontend, ci-backend, ci-coverage, ci-e2e; and, on a pull request that changes
 # a lockfile, the security audit; and, on each platform the caller names, the app built as
-# the release builds it. A pull request that changes only documents skips the recipes and
-# the builds. One check, Quality, sums them up for the branch rules. The caller owns the
-# trigger and the concurrency; checks only one project runs stay jobs of its own next to
-# this one.
+# the release builds it, without LTO. A pull request that changes only documents skips the
+# recipes and the builds. One check, Quality, sums them up for the branch rules. The caller
+# owns the trigger and the concurrency; checks only one project runs stay jobs of its own
+# next to this one.
 
 on:
   workflow_call:
@@ -256,8 +256,9 @@ jobs:
           retention-days: 14
 
   # The app built on each platform the caller names, as the release builds it but without
-  # the bundles: a pull request fails where the version tag would. Then the platform's own
-  # recipe, ci-<platform>, when the project has one (tests only that platform can run).
+  # the bundles and without LTO: a pull request fails where the version tag would. Then the
+  # platform's own recipe, ci-<platform>, when the project has one (tests only that platform
+  # can run).
   build:
     name: Build (${{ matrix.platform }})
     needs: changes
@@ -276,6 +277,9 @@ jobs:
     env:
       SQLX_OFFLINE: "true"
       CARGO_INCREMENTAL: "0"
+      # The project's release profile, except LTO: it runs again over the whole program at
+      # every build, which no cache avoids. The release keeps the project's own value.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,7 +289,7 @@ jobs:
       - uses: $/actions/setup-rust
       - uses: $/actions/setup-node
       - uses: $/actions/setup-just
-      - name: Build, as the release does, without the bundles
+      - name: Build, as the release does, without the bundles or LTO
         run: npx tauri build --no-bundle
       - name: The platform's own recipe, if any
         env:
