@@ -94,8 +94,11 @@ tag always count as a change to the code.
 
 `Build` runs once per platform of the `platforms` input, in the release's format
 (`windows, linux`), on the release's runners and with `SQLX_OFFLINE`: a pull request fails
-where the version tag would. Without the input, there is no `Build` job. A project that
-needs both the scenarios and the build on one platform names it in both inputs.
+where the version tag would. It uses the project's release profile except `lto`, which is
+off here whatever `Cargo.toml` says: LTO takes minutes at every build and no cache avoids
+it. The release keeps the project's value. Without the input, there is no `Build` job. A
+project that needs both the scenarios and the build on one platform names it in both
+inputs.
 
 `audit` runs on a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`,
 with the weekly audit's values: the whole lockfile is audited before the pull request
