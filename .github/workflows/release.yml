@@ -153,6 +153,10 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
+      - name: Add the Intel target, for the universal macOS app
+        if: matrix.platform == 'macos'
+        working-directory: src-tauri
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -167,16 +171,19 @@ jobs:
         run: |
           set -euo pipefail
           config='{"bundle":{"createUpdaterArtifacts":false}}'
+          target=()
           case "$PLATFORM" in
             windows) bundles=nsis ;;
             linux) bundles=appimage,deb ;;
             macos)
               bundles=app,dmg
+              # One app for Apple silicon and Intel: each compiled, then joined.
+              target=(--target universal-apple-darwin)
               # "-" is the ad hoc signature: no Apple account, no secret. It seals the whole
               # .app; without it, macOS can call a downloaded app damaged and refuse it.
               config='{"bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"-"}}}' ;;
           esac
-          npx tauri build --bundles "$bundles" --config "$config"
+          npx tauri build --bundles "$bundles" --config "$config" ${target[@]+"${target[@]}"}
       - name: Collect the update files and the installers
         # <platform>/update/<format>/: each format an installed app updates itself from,
         # signed by the release job (nsis, appimage, deb, app). <platform>/extra/: installers
@@ -206,12 +213,17 @@ jobs:
               take appimage "$dir"/appimage/*.AppImage
               take deb "$dir"/deb/*.deb ;;
             macos)
+              dir=src-tauri/target/universal-apple-darwin/release/bundle
               apps=("$dir"/macos/*.app)
               if [[ ${#apps[@]} -ne 1 ]]; then
                 echo "::error::Expected one .app in $dir/macos, found ${#apps[@]}."
                 exit 1
               fi
               codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+              for program in "${apps[0]}"/Contents/MacOS/*; do
+                echo "$(basename "$program"): $(lipo -archs "$program")"
+                lipo "$program" -verify_arch arm64 x86_64
+              done
               app=$(basename "${apps[0]}")
               tar -czf "$RUNNER_TEMP/$app.tar.gz" -C "$dir/macos" "$app"
               take app "$RUNNER_TEMP/$app.tar.gz"
@@ -261,6 +273,7 @@ jobs:
       - name: Sign each update file with its version, and write latest.json
         # One entry per format, <target>-<format> (the key the updater reads first, by the
         # format the app was installed from), and <target> for the platform's main format.
+        # The macOS app is universal: its two targets name the same file.
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -288,18 +301,18 @@ jobs:
               exit 1
             fi
             case "$platform" in
-              windows) target=windows-x86_64; main=nsis; formats=(nsis) ;;
-              linux) target=linux-x86_64; main=appimage; formats=(appimage deb) ;;
-              macos) target=darwin-aarch64; main=app; formats=(app) ;;
+              windows) targets=(windows-x86_64); main=nsis; formats=(nsis) ;;
+              linux) targets=(linux-x86_64); main=appimage; formats=(appimage deb) ;;
+              macos) targets=(darwin-aarch64 darwin-x86_64); main=app; formats=(app) ;;
             esac
-            expected+=("$target")
+            expected+=("${targets[@]}")
             # GitHub turns a space in an asset's name into a dot: name the files that way.
             for file in "$dir"/extra/*; do
               name=$(basename "$file")
               cp "$file" "$out/${name// /.}"
             done
             for format in "${formats[@]}"; do
-              expected+=("$target-$format")
+              expected+=("${targets[@]/%/-$format}")
               files=("$dir/update/$format"/*)
               if [[ ${#files[@]} -ne 1 ]]; then
                 echo "::error::Expected one $format update file for $platform, found ${#files[@]}."
@@ -309,8 +322,8 @@ jobs:
               file="$out/${name// /.}"
               cp "${files[0]}" "$file"
               node_modules/.bin/tauri signer sign --app-version "$VERSION" "$file"
-              keys=("$target-$format")
-              [[ $format != "$main" ]] || keys+=("$target")
+              keys=("${targets[@]/%/-$format}")
+              [[ $format != "$main" ]] || keys+=("${targets[@]}")
               for key in "${keys[@]}"; do
                 entries=$(jq --arg key "$key" --arg signature "$(cat "$file.sig")" \
                   --arg url "https://github.com/$REPO/releases/download/$GITHUB_REF_NAME/$(basename "$file")" \

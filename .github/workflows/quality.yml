@@ -290,7 +290,13 @@ jobs:
       - uses: $/actions/setup-node
       - uses: $/actions/setup-just
       - name: Build, as the release does, without the bundles or LTO
+        if: matrix.platform != 'macos'
         run: npx tauri build --no-bundle
+      - name: Build the universal macOS app, as the release does, without the bundles or LTO
+        if: matrix.platform == 'macos'
+        run: |
+          (cd src-tauri && rustup target add aarch64-apple-darwin x86_64-apple-darwin)
+          npx tauri build --no-bundle --target universal-apple-darwin
       - name: The platform's own recipe, if any
         env:
           RECIPE: ci-${{ matrix.platform }}

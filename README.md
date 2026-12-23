@@ -103,9 +103,11 @@ trigger.
 (`windows, linux`), on the release's runners and with `SQLX_OFFLINE`: the run fails where
 the version tag would. It uses the project's release profile except `lto`, which is
 off here whatever `Cargo.toml` says: LTO takes minutes at every build and no cache avoids
-it. The release keeps the project's value. Without the input, there is no `Build` job. A
-project that needs both the scenarios and the build on one platform names it in both
-inputs.
+it. The release keeps the project's value. On macOS, it compiles for Apple silicon and Intel,
+in `src-tauri/target/universal-apple-darwin/`. A program the project bundles
+(`externalBin`) must then exist as `<name>-universal-apple-darwin`. Without the input, there
+is no `Build` job. A project that needs both the scenarios and the build on one platform
+names it in both inputs.
 
 `audit` runs on a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`,
 with the weekly audit's values: the whole lockfile is audited before the pull request
@@ -154,7 +156,7 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
    |---|---|---|---|
    | `windows` | `windows-2025` | NSIS `*-setup.exe` (`windows-x86_64-nsis`, `windows-x86_64`) | |
    | `linux` | `ubuntu-24.04` | `*.AppImage` (`linux-x86_64-appimage`, `linux-x86_64`), `*.deb` (`linux-x86_64-deb`) | |
-   | `macos` | `macos-15` (Apple silicon) | `*.app.tar.gz` (`darwin-aarch64-app`, `darwin-aarch64`) | `*.dmg` |
+   | `macos` | `macos-15`, one universal app for Apple silicon and Intel | `*.app.tar.gz` (`darwin-aarch64-app`, `darwin-aarch64`, `darwin-x86_64-app`, `darwin-x86_64`) | `*.dmg` |
 
 3. `Signed draft release`, in the caller's `release` environment: signs each update file
    with the version it is for (`tauri signer sign`, from the lockfile, no install script
@@ -168,7 +170,7 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
 Installers carry no publisher's signature for Windows or macOS: the updater's signature is
 Tauri's own. The macOS app has an ad hoc signature, which names no publisher and needs no
 Apple account: macOS blocks the downloaded app at its first launch, until the user allows it
-in System Settings > Privacy & Security. It runs on Apple silicon only.
+in System Settings > Privacy & Security.
 
 The platforms are the project's choice, its only input:
 
