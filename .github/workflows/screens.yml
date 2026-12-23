@@ -52,14 +52,20 @@ jobs:
           command -v magick >/dev/null || command -v convert >/dev/null ||
             sudo apt-get install -y --no-install-recommends imagemagick
           im=$(command -v magick || command -v convert)
-          # download <run> <folder>: each e2e-output-<platform> artifact of a run, by name, into
-          # <folder>/e2e-output-<platform>/.
+          # download <run> <folder>: each e2e-output-<platform> artifact of a run into
+          # <folder>/e2e-output-<platform>/. A run whose E2E job was run again keeps one
+          # artifact per attempt under the same name: the newest is taken, by its id.
           download() {
-            local name
-            for name in $(gh api "repos/$REPO/actions/runs/$1/artifacts?per_page=100" \
-              --jq '.artifacts[] | select(.expired | not) | .name | select(startswith("e2e-output-"))'); do
-              gh run download "$1" -R "$REPO" -n "$name" -D "$2/$name"
-            done
+            local artifacts id name
+            artifacts=$(gh api "repos/$REPO/actions/runs/$1/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not) | select(.name | startswith("e2e-output-"))]
+                | group_by(.name)[] | max_by(.created_at) | "\(.id) \(.name)"')
+            while read -r id name; do
+              [[ -n $id ]] || continue
+              gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/artifact.zip"
+              mkdir -p "$2/$name"
+              unzip -q "$RUNNER_TEMP/artifact.zip" -d "$2/$name"
+            done <<< "$artifacts"
           }
           download "$RUN_ID" current
           report="$RUNNER_TEMP/report.md"
