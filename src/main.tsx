@@ -9,7 +9,7 @@ function App() {
     invoke<number>("note_count").then(setCount);
   }, []);
 
-  return <p data-testid="count">{count === null ? "…" : `${count} notes`}</p>;
+  return <p data-testid="count" style={{ background: "black", height: 200 }}>{count === null ? "…" : `${count} notes`}</p>;
 }
 
 createRoot(document.getElementById("root")!).render(
