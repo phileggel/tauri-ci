@@ -166,12 +166,17 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           set -euo pipefail
+          config='{"bundle":{"createUpdaterArtifacts":false}}'
           case "$PLATFORM" in
             windows) bundles=nsis ;;
             linux) bundles=appimage,deb ;;
-            macos) bundles=app,dmg ;;
+            macos)
+              bundles=app,dmg
+              # "-" is the ad hoc signature: no Apple account, no secret. It seals the whole
+              # .app; without it, macOS can call a downloaded app damaged and refuse it.
+              config='{"bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"-"}}}' ;;
           esac
-          npx tauri build --bundles "$bundles" --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          npx tauri build --bundles "$bundles" --config "$config"
       - name: Collect the update files and the installers
         # <platform>/update/<format>/: each format an installed app updates itself from,
         # signed by the release job (nsis, appimage, deb, app). <platform>/extra/: installers
@@ -206,6 +211,7 @@ jobs:
                 echo "::error::Expected one .app in $dir/macos, found ${#apps[@]}."
                 exit 1
               fi
+              codesign --verify --deep --strict --verbose=2 "${apps[0]}"
               app=$(basename "${apps[0]}")
               tar -czf "$RUNNER_TEMP/$app.tar.gz" -C "$dir/macos" "$app"
               take app "$RUNNER_TEMP/$app.tar.gz"

@@ -165,8 +165,12 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
    draft is titled `<productName> v<version>`, the app's name from `tauri.conf.json`
    (the repository's name without one). The owner writes the notes and publishes it.
 
-Installers are not code-signed for Windows or macOS: the updater's signature is Tauri's
-own. The platforms are the project's choice, its only input:
+Installers carry no publisher's signature for Windows or macOS: the updater's signature is
+Tauri's own. The macOS app has an ad hoc signature, which names no publisher and needs no
+Apple account: macOS blocks the downloaded app at its first launch, until the user allows it
+in System Settings > Privacy & Security. It runs on Apple silicon only.
+
+The platforms are the project's choice, its only input:
 
 ```yaml
 name: Release
