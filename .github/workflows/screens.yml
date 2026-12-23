@@ -2,10 +2,9 @@ name: Screens
 
 # The screens the E2E scenarios capture (the PNG files under e2e-output/), compared with the
 # same screens of main's last green run of the caller's workflow, platform by platform. A
-# pull request whose screens differ beyond the threshold fails when it touches no frontend
-# file: a regression the change did not ask for. When it touches the frontend, the
-# differences are listed, expected. One comment on the pull request, edited on each run,
-# lists them.
+# pull request fails when a screen differs beyond the threshold, or is no longer captured,
+# and its description does not announce it (`Screens: <file>, <file>`). One comment on the
+# pull request, edited on each run, lists the screens.
 #
 # It runs none of the project's code: it reads the artifacts the E2E jobs of this run and of
 # main's run left. That is why it is a workflow of its own, called after quality: only the
@@ -29,7 +28,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read # the E2E artifacts of this run and of main's last green run
-      pull-requests: write # the comment that lists the screens
+      pull-requests: write # the description, and the comment that lists the screens
     steps:
       - name: Compare with main's last green run
         id: compare
@@ -83,16 +82,28 @@ jobs:
             base_id=${baseline%% *}
             base_note="[run $base_id](https://github.com/$REPO/actions/runs/$base_id) of ${baseline#* }"
             download "$base_id" baseline
-            compgen -G 'baseline/*' >/dev/null || base_note="$base_note, which kept no screens"
+            [[ -n $(find baseline -name '*.png' 2>/dev/null) ]] || base_note="$base_note, which kept no screens"
           fi
 
-          frontend=false
-          if gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' |
-            grep -qE '^(src|public)/|^index\.html$|\.(css|tsx)$'; then
-            frontend=true
-          fi
+          # The screens the description announces, one per line. Read now, not from the event:
+          # a job run again keeps the event of its first attempt.
+          announced=$(gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' | tr -d '\r`' |
+            sed -nE 's/^Screens:(.*)$/\1/p' | tr ',' '\n' |
+            sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' | sort -u)
+          moved=""
+          # judge <platform> <screen> <what happened> <share>: a row for a screen that moved,
+          # and a regression unless it is announced.
+          judge() {
+            moved="$moved$2"$'\n'
+            if grep -qxF -- "$2" <<< "$announced"; then
+              echo "| $1 | \`$2\` | $4 | $3, announced |" >> "$rows"
+            else
+              regressions=$((regressions + 1))
+              echo "| $1 | \`$2\` | $4 | **$3, not announced** |" >> "$rows"
+            fi
+          }
 
-          captured=0 differing=0 regressions=0
+          captured=0 differing=0 missing=0 regressions=0
           shopt -s globstar nullglob
           for current in current/*/**/*.png; do
             rel=${current#current/}
@@ -101,7 +112,8 @@ jobs:
             base="baseline/${rel}"
             captured=$((captured + 1))
             if [[ ! -f $base ]]; then
-              echo "| $platform | \`$screen\` | new | |" >> "$rows"
+              moved="$moved$screen"$'\n'
+              echo "| $platform | \`$screen\` | | new |" >> "$rows"
               continue
             fi
             if [[ "$("$im" "$current" -format '%w %h' info:)" != "$("$im" "$base" -format '%w %h' info:)" ]]; then
@@ -119,17 +131,21 @@ jobs:
             fi
             if awk -v s="$share" -v t="$THRESHOLD" 'BEGIN { exit !(s > t) }'; then
               differing=$((differing + 1))
-              if [[ $frontend == true ]]; then
-                status="differs, expected: the frontend changed"
-              else
-                status="**regression**"
-                regressions=$((regressions + 1))
-              fi
-              echo "| $platform | \`$screen\` | $share % | $status |" >> "$rows"
+              judge "$platform" "$screen" differs "$share %"
             else
               echo "| $platform | \`$screen\` | $share % | |" >> "$rows"
             fi
           done
+
+          # The screens main has and this run lost, on the platforms this run captured.
+          for base in baseline/*/**/*.png; do
+            rel=${base#baseline/}
+            [[ -d current/${rel%%/*} && ! -f current/$rel ]] || continue
+            platform=${rel%%/*}; platform=${platform#e2e-output-}
+            missing=$((missing + 1))
+            judge "$platform" "${rel#*/}" "no longer captured" ""
+          done
+          unmoved=$(grep -vxF -f <(printf '%s' "$moved") <<< "$announced" | sed '/^$/d') || true
 
           # The runner images, when the E2E jobs wrote them: a new image moves every screen.
           images=""
@@ -145,15 +161,21 @@ jobs:
             echo "<!-- tauri-ci:screens -->"
             echo "### Screens"
             echo
-            echo "$captured captured, $differing beyond $THRESHOLD %, compared with $base_note."
-            if [[ $frontend == true ]]; then
-              echo "This pull request touches the frontend: differences are expected and listed."
+            echo "$captured captured, $differing beyond $THRESHOLD %, $missing no longer captured, compared with $base_note."
+            if [[ $regressions -gt 0 ]]; then
+              echo
+              echo "$regressions not announced. If the change is wanted, name each file on a line of the description (\`Screens: <file>, <file>\`), then run this job again."
+            fi
+            if [[ -n $unmoved ]]; then
+              echo
+              echo "Announced, but did not move:"
+              while read -r screen; do echo "- \`$screen\`"; done <<< "$unmoved"
             fi
             if [[ -n $images ]]; then
               echo
               echo "The runner image changed since the baseline:$images Every screen may move with it."
             fi
-            if [[ $captured -gt 0 ]]; then
+            if [[ -s $rows ]]; then
               echo
               echo "| Platform | Screen | Differing | |"
               echo "|---|---|---|---|"
@@ -164,9 +186,9 @@ jobs:
           } > "$report"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
           echo "regressions=$regressions" >> "$GITHUB_OUTPUT"
-          echo "captured=$captured" >> "$GITHUB_OUTPUT"
+          echo "listed=$((captured + missing))" >> "$GITHUB_OUTPUT"
       - name: Comment on the pull request
-        if: steps.compare.outputs.captured != '0'
+        if: steps.compare.outputs.listed != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -188,6 +210,6 @@ jobs:
           REGRESSIONS: ${{ steps.compare.outputs.regressions }}
         run: |
           if [[ $REGRESSIONS != 0 ]]; then
-            echo "::error::$REGRESSIONS screen(s) differ from main's while this pull request touches no frontend file."
+            echo "::error::$REGRESSIONS screen(s) moved from main's without being announced; see the comment or the job summary."
             exit 1
           fi

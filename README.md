@@ -215,16 +215,27 @@ jobs:
 
 Optional. On a pull request, compares each PNG the E2E scenarios wrote under
 `e2e-output/` with the same file in main's last green run of the caller's workflow,
-platform by platform (a pull request captures Linux's alone): the share of pixels whose difference passes 3 %. When a screen
-differs beyond the `threshold` input (in percent) and the pull request touches no frontend
-file (`src/`, `public/`, `index.html`, `*.css`, `*.tsx`), the job fails: a regression the
-change did not ask for. When it touches the frontend, the differences are listed,
-expected.
+platform by platform (a pull request captures Linux's alone): the share of pixels whose
+difference passes 3 %. The job fails when a screen differs beyond the `threshold` input (in
+percent), or is no longer captured, and the pull request does not announce it. A new screen
+is listed and passes.
+
+A pull request announces the screens it means to change in its description, on a line that
+starts with `Screens:`, with the paths under `e2e-output/` separated by commas:
+
+```
+Screens: screens/patients.png, screens/funds.png
+```
+
+After an edit of the description, run the `Screens` job again: it reads the description as it
+is then. An announced screen that did not move is reported, without failing. The check proves
+that a change was announced, not that it is the right one.
 
 One comment on the pull request, edited on each run, lists the screens and links the
 artifacts. A read-only token (a fork, Dependabot) leaves the job summary only, without
 failing. The report also says when the runner image changed since the baseline, since
-every screen may move with it. Without a green run on main, or once its artifacts have
+every screen may move with it: run the E2E job of main's last run again to renew the
+baseline. Without a green run on main, or once its artifacts have
 expired (14 days), there is nothing to compare, and the report says so.
 
 It runs none of the project's code: it reads the artifacts. That is why it is a workflow

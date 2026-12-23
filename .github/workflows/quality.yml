@@ -240,11 +240,12 @@ jobs:
         run: just ci-e2e
       - name: Name the runner image next to the screens
         # screens.yml compares screens with main's: a new image can move every one of them.
+        # The folder is made when the scenarios left none: it tells screens.yml that the
+        # scenarios ran and captured nothing, not that they were skipped.
         if: ${{ !cancelled() }}
         run: |
-          if [[ -d e2e-output ]]; then
-            echo "$ImageOS $ImageVersion" > e2e-output/runner-image.txt
-          fi
+          mkdir -p e2e-output
+          echo "$ImageOS $ImageVersion" > e2e-output/runner-image.txt
       - name: Keep what the run left in e2e-output/
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
