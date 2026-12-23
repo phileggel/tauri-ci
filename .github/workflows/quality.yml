@@ -30,13 +30,6 @@ on:
         type: string
         required: false
         default: linux
-      doc-paths:
-        description: >-
-          Paths that count as documents besides *.md and docs/, as git glob pathspecs
-          separated by spaces (for example "notes/** *.txt")
-        type: string
-        required: false
-        default: ""
     secrets:
       CODECOV_TOKEN:
         description: "Codecov upload token; without it, nothing is uploaded"
@@ -105,13 +98,8 @@ jobs:
       - name: Compare with the base branch
         id: diff
         if: github.event_name == 'pull_request'
-        env:
-          DOC_PATHS: ${{ inputs.doc-paths }}
         run: |
-          set -f # the paths are pathspecs for git, not globs for the shell
-          exclude=(':(exclude,glob)**/*.md' ':(exclude,glob)docs/**')
-          for path in $DOC_PATHS; do exclude+=(":(exclude,glob)$path"); done
-          code=$(git diff --name-only HEAD^1 HEAD -- . "${exclude[@]}")
+          code=$(git diff --name-only HEAD^1 HEAD -- . ':(exclude,glob)**/*.md' ':(exclude,glob)docs/**')
           lockfiles=$(git diff --name-only HEAD^1 HEAD -- package-lock.json src-tauri/Cargo.lock)
           echo "Changed beyond documents: ${code:-nothing}"
           echo "Lockfiles changed: ${lockfiles:-none}"

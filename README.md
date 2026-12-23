@@ -82,8 +82,7 @@ alone.
 | `audit` | `security-audit.yml` | a lockfile changed |
 | `Quality` | passes only when every job that had to run did | always |
 
-The code is everything but documents: `*.md` at any depth and `docs/`, plus the paths of
-the `doc-paths` input (git glob pathspecs separated by spaces). A pull request that
+The code is everything but documents: `*.md` at any depth and `docs/`. A pull request that
 changes only documents runs `Changes` and `Quality` alone, in about a minute. A push and a
 tag always count as a change to the code.
 
