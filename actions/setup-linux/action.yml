@@ -27,7 +27,7 @@ runs:
         # seconds, and a second try on that server is as slow. So a download that fails or
         # passes its time starts again without that server: apt takes the next of its list,
         # Ubuntu's own, and keeps the packages it already has.
-        if ! download 90; then
+        if ! download 3; then
           echo "::notice::The first download failed or took over 90 seconds: again, without Azure's copy."
           mirrors=/etc/apt/apt-mirrors.txt
           if grep -qs azure.archive.ubuntu.com "$mirrors"; then
