@@ -44,6 +44,10 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
 - To release: a `release` environment whose deployment rule admits the version tags only,
   holding `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and a
   ruleset protecting those tags.
+- Optional, for an app that shows what an update changes: the version's summary, one file
+  per language, `release-summary/<version>/<language>.txt` (`release-summary/1.2.3/fr.txt`,
+  `release-summary/1.2.3/en.txt`), in the commit the version is tagged on. The release puts
+  it in `latest.json` (below).
 - Every call to this repository written `@<full SHA> # vX.Y.Z`, all at the same version,
   and a Dependabot `github-actions` entry on `/` in `.github/dependabot.yml`. That entry
   is how a project learns of a new version (below).
@@ -147,7 +151,9 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
 
 1. `Verify the tag`: on `main`; `quality / Quality` green on its commit (waits up to 35
    minutes for it); its version that of `Cargo.toml`, `Cargo.lock`, `package.json`,
-   `package-lock.json` and `tauri.conf.json` (when that file names one).
+   `package-lock.json` and `tauri.conf.json` (when that file names one). It reads the
+   version's summary, if `release-summary/<version>` exists: the job fails on a file not
+   named `<language>.txt`, not UTF-8 or blank.
 2. `Build (<platform>)`, for each platform the caller names: the bundles, built without
    the signing key, with `SQLX_OFFLINE`, and without any cache: what ships is compiled
    from the tagged sources and the lockfiles alone.
@@ -166,6 +172,13 @@ On a version tag (`v1.2.3`, or a prefixed one such as `sample-v1.2.3`):
    main format. The job fails if an entry, its signature or its file is missing. The
    draft is titled `<productName> v<version>`, the app's name from `tauri.conf.json`
    (the repository's name without one). The owner writes the notes and publishes it.
+
+   With a summary, `latest.json` has one more field, `summary`, one text per language:
+   `{"fr": "…", "en": "…"}`, each as its file has it (line breaks kept, the blank end
+   removed). The updater ignores the field; the app reads it in the manifest the updater
+   plugin hands it (`rawJson`). The summary is fixed at the tag: the draft's notes show it
+   under "Notes pending.", and changing it takes a new version. A version without a
+   summary gets `version`, `pub_date` and `platforms` alone, as before.
 
 Installers carry no publisher's signature for Windows or macOS: the updater's signature is
 Tauri's own. The macOS app has an ad hoc signature, which names no publisher and needs no

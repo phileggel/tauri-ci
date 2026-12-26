@@ -6,6 +6,7 @@ name: Release
 # publishes it. The signing job never runs the build's dependencies: it gets the bundles
 # alone, and the signer from the lockfile with no install script run. No job restores a
 # cache: what ships is compiled from the tagged sources and the lockfiles alone.
+# latest.json carries the version's summary, if the tagged sources hold one.
 #
 # The tag is checked first: on main, its `quality / Quality` check green, its version that
 # of every version file. The build compiles with SQLX_OFFLINE: the `.sqlx` folder that
@@ -39,6 +40,7 @@ jobs:
     outputs:
       matrix: ${{ steps.platforms.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
+      summary: ${{ steps.summary.outputs.summary }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,6 +123,43 @@ jobs:
             fi
           done
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Read the summary of this version, if the project wrote one
+        # release-summary/<version>/<language>.txt, one file per language: what an app can
+        # show of the update it offers. It is read here, from the tagged sources, and never
+        # again: the release job gets the text, not a checkout. No folder: no summary.
+        id: summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          summary='{}'
+          dir="release-summary/$VERSION"
+          shopt -s nullglob dotglob
+          for file in "$dir"/*; do
+            name=${file#"$dir"/}
+            language=${name%.txt}
+            if [[ ! -f "$file" || "$name" != *.txt || ! "$language" =~ ^[A-Za-z0-9-]+$ ]]; then
+              echo "::error file=$file::$file is not a file named <language>.txt, such as fr.txt."
+              exit 1
+            fi
+            if ! iconv -f UTF-8 -t UTF-8 "$file" > /dev/null; then
+              echo "::error file=$file::$file is not UTF-8."
+              exit 1
+            fi
+            # The text as written, without a byte order mark, carriage returns or a blank end.
+            summary=$(jq -c --arg language "$language" --rawfile text "$file" \
+              '. + {($language): ($text | sub("^\uFEFF"; "") | gsub("\r"; "") | sub("\\s+$"; ""))}' <<< "$summary")
+            if [[ $(jq -r --arg language "$language" '.[$language] | length' <<< "$summary") -eq 0 ]]; then
+              echo "::error file=$file::$file is empty."
+              exit 1
+            fi
+          done
+          if [[ -d "$dir" && "$summary" == '{}' ]]; then
+            echo "::error::$dir holds no summary."
+            exit 1
+          fi
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+          jq . <<< "$summary"
 
   build:
     name: Build (${{ matrix.platform }})
@@ -280,6 +319,7 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
           REPO: ${{ github.repository }}
           MATRIX: ${{ needs.verify.outputs.matrix }}
+          SUMMARY: ${{ needs.verify.outputs.summary }}
         run: |
           set -euo pipefail
           if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
@@ -335,9 +375,13 @@ jobs:
             echo "::error::No update file signed: latest.json would name no platform."
             exit 1
           fi
+          # `summary`, one text per language, is a field of this repository's own: the updater
+          # ignores it and hands the whole manifest to the app. A version without one gets
+          # the three fields alone.
           jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --argjson platforms "$entries" \
-            '{version: $version, pub_date: $date, platforms: $platforms}' > "$out/latest.json"
+            --argjson platforms "$entries" --argjson summary "${SUMMARY:-{\}}" \
+            '{version: $version, pub_date: $date, platforms: $platforms}
+              + if $summary == {} then {} else {summary: $summary} end' > "$out/latest.json"
           cat "$out/latest.json"
           # The manifest names every format of every platform built, each with a signature and
           # a file of this release.
@@ -358,6 +402,17 @@ jobs:
         run: |
           set -euo pipefail
           files=("$RUNNER_TEMP"/release/*)
+          # The summary is fixed at the tag: the draft shows it, for the owner to read it
+          # before publishing.
+          notes="$RUNNER_TEMP/notes.md"
+          echo "Notes pending." > "$notes"
+          if [[ $(jq 'has("summary")' "$RUNNER_TEMP/release/latest.json") == true ]]; then
+            {
+              echo
+              echo "The summary \`latest.json\` carries, fixed at the tag:"
+              jq -r '.summary | to_entries[] | "\n**\(.key)**\n\n\(.value)"' "$RUNNER_TEMP/release/latest.json"
+            } >> "$notes"
+          fi
           # "<productName> v<version>", the app's name from tauri.conf.json; the repository's
           # name when the configuration has none.
           name=$(jq -r '.productName // empty' src-tauri/tauri.conf.json)
@@ -368,5 +423,5 @@ jobs:
             gh release edit "$GITHUB_REF_NAME" --title "$title"
           else
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$title" \
-              --notes "Notes pending." "${files[@]}"
+              --notes-file "$notes" "${files[@]}"
           fi
