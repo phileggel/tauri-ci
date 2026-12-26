@@ -36,7 +36,7 @@ runs:
         key: sqlx-cli-${{ steps.sqlx.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
     - name: Install sqlx-cli
       if: steps.sqlx.outputs.skip != 'true' && steps.cache.outputs.cache-hit != 'true'
-      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
       with:
         tool: sqlx-cli@${{ steps.sqlx.outputs.version }}
     - name: Build the database from the migrations
