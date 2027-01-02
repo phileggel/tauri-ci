@@ -212,9 +212,12 @@ jobs:
 
 ### `security-audit.yml`
 
-`npm audit --audit-level=moderate --omit=dev` on the root `package-lock.json`, and
-`cargo audit` (0.23.0) in `src-tauri`, which reads `src-tauri/.cargo/audit.toml` if there
-is one. The job fails if either fails; the outputs `npm` and `cargo` say which. The
+On the root `package-lock.json`, `npm audit --audit-level=moderate --omit=dev` for what
+ships, and `npm audit --audit-level=critical` for everything, the tools that build the app
+included; and `cargo audit` (0.23.0) in `src-tauri`, which reads `src-tauri/.cargo/audit.toml` if there
+is one. The job fails if one of them fails; the outputs `npm` (both npm commands) and
+`cargo` say which. An npm advisory cannot be accepted: the project moves to a fixed
+version, with `overrides` in `package.json` when another package asks for the old one. The
 project keeps the trigger, and anything it does on failure as its own job:
 
 ```yaml
