@@ -153,11 +153,32 @@ jobs:
       - uses: $/actions/setup-rust
       - uses: $/actions/setup-sqlx
       - uses: $/actions/setup-just
+      - name: just ci-backend
+        run: just ci-backend
+
+  # The Rust tests, next to the checks of Backend rather than after them: the two share
+  # nothing they compile, and one after the other they were the longest job.
+  coverage:
+    name: Coverage
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/setup-linux
+      - uses: $/actions/setup-rust
+      - uses: $/actions/setup-sqlx
+      - uses: $/actions/setup-just
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-llvm-cov@0.9.4
-      - name: just ci-backend
-        run: just ci-backend
       - name: just ci-coverage
         run: just ci-coverage
       - name: Is there a Codecov token
@@ -317,7 +338,7 @@ jobs:
 
   quality:
     name: Quality
-    needs: [changes, frontend, backend, e2e, build, audit]
+    needs: [changes, frontend, backend, coverage, e2e, build, audit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -330,6 +351,7 @@ jobs:
           LOCKFILES: ${{ needs.changes.outputs.lockfiles }}
           FRONTEND: ${{ needs.frontend.result }}
           BACKEND: ${{ needs.backend.result }}
+          COVERAGE: ${{ needs.coverage.result }}
           E2E: ${{ needs.e2e.result }}
           E2E_PLATFORMS: ${{ needs.changes.outputs.e2e }}
           BUILDS: ${{ needs.changes.outputs.builds }}
@@ -337,12 +359,13 @@ jobs:
           AUDIT: ${{ needs.audit.result }}
         run: |
           echo "changes: $CHANGES (code: $CODE, lockfiles: $LOCKFILES)"
-          echo "frontend: $FRONTEND, backend: $BACKEND, e2e: $E2E, build: $BUILD, audit: $AUDIT"
+          echo "frontend: $FRONTEND, backend: $BACKEND, coverage: $COVERAGE, e2e: $E2E, build: $BUILD, audit: $AUDIT"
           test "$CHANGES" = success
           # A job may be skipped only when what it checks did not change.
           if [[ $CODE == true ]]; then
             test "$FRONTEND" = success
             test "$BACKEND" = success
+            test "$COVERAGE" = success
             if [[ -n $E2E_PLATFORMS ]]; then
               test "$E2E" = success
             fi
