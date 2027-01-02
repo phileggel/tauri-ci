@@ -285,7 +285,7 @@ same commit as the workflow, so a tag's workflows always run that tag's actions.
 | `setup-linux` | The system packages a Tauri 2 app needs to build on Ubuntu 24.04. |
 | `setup-rust` | `rustup toolchain install` in `src-tauri`, which installs what `rust-toolchain.toml` names and fails without one; then the build cache of `src-tauri`, restored on every run and saved by the runs of `main` only. |
 | `setup-node` | Node 24 with the npm cache, then `npm ci`. |
-| `setup-just` | `just` 1.59.0. |
+| `setup-just` | `just` 1.60.0. |
 | `setup-sqlx` | `sqlx-cli` at the version of `sqlx` in `src-tauri/Cargo.lock` (cached), then a database built from `src-tauri/migrations`, named by `DATABASE_URL` for the rest of the job. Nothing without a migrations folder. |
 
 ```yaml
