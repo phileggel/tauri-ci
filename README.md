@@ -33,7 +33,7 @@ crate in `src-tauri`, its migrations (if any) in `src-tauri/migrations`. And:
   |---|---|---|
   | `ci-frontend` | Frontend job: Node 24, `npm ci` done | types, lint, frontend tests and their coverage, build |
   | `ci-backend` | Backend job: Rust, Linux packages, `DATABASE_URL` on a database built from the migrations | fmt, clippy, `sqlx prepare --check`, the project's own static checks |
-  | `ci-coverage` | Backend job, after `ci-backend`, `cargo-llvm-cov` installed | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
+  | `ci-coverage` | Coverage job, next to the Backend job: the same set-up, `cargo-llvm-cov` installed; nothing `ci-backend` made is there | the Rust tests under `cargo llvm-cov`, and the project's threshold if any |
   | `ci-<platform>` (optional: `ci-windows`, `ci-linux`, `ci-macos`) | Build job of that platform, after the app is built: Rust, Node, `SQLX_OFFLINE` | what only that platform can run, such as tests of Windows-only code |
   | `ci-e2e` | E2E job of each platform. Linux: Rust, Node, the database, WebKitWebDriver, Xvfb, `tauri-driver` 2.2.0. Windows: Rust, Node, `SQLX_OFFLINE`, the Microsoft Edge WebDriver of the WebView2 runtime on `PATH`, `tauri-driver` 2.2.0 | the app built (`tauri build --debug --no-bundle`), then its scenarios (under a virtual display on Linux); files to keep written to `e2e-output/`. A project on both platforms writes one recipe per OS (`[linux]`, `[windows]`). On Windows, the E2E build adds `--remote-debugging-port=0` to the window's `additionalBrowserArgs`, after Tauri's defaults, in a config of its own (`--config`), never in the release: without it, Edge WebDriver cannot open a session ("DevToolsActivePort file doesn't exist"). The sample's `src-tauri/tauri.e2e.conf.json` is the reference |
 
@@ -80,7 +80,8 @@ alone.
 |---|---|---|
 | `Changes` | reads what the pull request changed | always |
 | `Frontend` | `setup-node`, `just ci-frontend` | the code changed |
-| `Backend` | `setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-backend`, then `just ci-coverage` | the code changed |
+| `Backend` | `setup-linux`, `setup-rust`, `setup-sqlx`, `just ci-backend` | the code changed |
+| `Coverage` | `setup-linux`, `setup-rust`, `setup-sqlx`, `cargo-llvm-cov`, `just ci-coverage` | the code changed |
 | `E2E (<platform>)` | `tauri-driver` and the platform's WebDriver, `just ci-e2e` | the code changed, once per platform of `e2e-platforms`; on a pull request, Linux alone |
 | `Build (<platform>)` | `tauri build --no-bundle`, then `just ci-<platform>` if the project has that recipe | the code changed, once per platform of `platforms`; on a pull request, Linux alone |
 | `audit` | `security-audit.yml` | a lockfile changed |
@@ -115,7 +116,7 @@ names it in both inputs.
 
 `audit` runs on a pull request that changes `package-lock.json` or `src-tauri/Cargo.lock`,
 with the weekly audit's values: the whole lockfile is audited before the pull request
-merges. `Frontend` and `Backend` upload their coverage to Codecov when the caller passes
+merges. `Frontend` and `Coverage` upload their coverage to Codecov when the caller passes
 `CODECOV_TOKEN`.
 
 The caller keeps its trigger, its concurrency and its own jobs:

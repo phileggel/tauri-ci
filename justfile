@@ -28,7 +28,7 @@ ci-e2e:
     npx tauri build --debug --no-bundle --config src-tauri/tauri.e2e.conf.json
     npm run test:e2e
 
-# Backend job, after ci-backend (cargo-llvm-cov installed): the tests under coverage.
+# Coverage job (the Backend job's set-up, and cargo-llvm-cov): the tests under coverage.
 [working-directory: 'src-tauri']
 ci-coverage:
     mkdir -p ../coverage/backend
