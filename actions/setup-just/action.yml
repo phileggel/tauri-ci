@@ -6,4 +6,4 @@ runs:
   steps:
     - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
       with:
-        tool: just@1.59.0
+        tool: just@1.60.0
