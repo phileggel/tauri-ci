@@ -41,8 +41,16 @@ jobs:
       - name: npm audit
         id: npm
         continue-on-error: true
-        # Moderate and above, in what ships to the user: devDependencies stay out of the bundle.
-        run: npm audit --audit-level=moderate --omit=dev
+        # Moderate and above, in what ships to the user: devDependencies stay out of the
+        # bundle. Critical alone in the whole lockfile: the tools that build and sign the app
+        # are devDependencies, and a compromised version of one changes what ships.
+        run: |
+          result=0
+          echo "What ships, moderate and above:"
+          npm audit --audit-level=moderate --omit=dev || result=1
+          echo "Everything, the build tools included, critical alone:"
+          npm audit --audit-level=critical || result=1
+          exit "$result"
       - name: cargo audit
         id: cargo
         continue-on-error: true
